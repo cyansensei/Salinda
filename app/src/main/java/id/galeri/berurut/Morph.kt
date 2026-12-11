@@ -27,7 +27,7 @@ private class Level(val a: FloatArray, val w: Int, val h: Int)
  * lalu membuat bingkai di antaranya dengan menggeser bagian-bagian itu.
  */
 object Morph {
-    private const val FW = 192
+    private const val FW = 320
     /** Batas selisih rata-rata (0-255). Di atas ini gambar dianggap tidak mirip. */
     private const val SIM = 38f
 
@@ -46,17 +46,24 @@ object Morph {
 
     /** Gambar diletakkan seperti di layar (utuh atau terpotong), lalu diubah ke abu-abu kecil. */
     private fun gray(src: Bitmap, fh: Int, crop: Boolean): FloatArray {
+        var base = src
+        while (base.width >= FW * 4 && base.height >= fh * 4) {
+            val half = Bitmap.createScaledBitmap(base, base.width / 2, base.height / 2, true)
+            if (base !== src) base.recycle()
+            base = half
+        }
         val small = Bitmap.createBitmap(FW, fh, Bitmap.Config.ARGB_8888)
         val c = Canvas(small)
         c.drawColor(Color.BLACK)
-        val sx = FW.toFloat() / src.width
-        val sy = fh.toFloat() / src.height
+        val sx = FW.toFloat() / base.width
+        val sy = fh.toFloat() / base.height
         val s = if (crop) max(sx, sy) else min(sx, sy)
-        val w = src.width * s
-        val h = src.height * s
+        val w = base.width * s
+        val h = base.height * s
         val l = (FW - w) / 2f
         val t = (fh - h) / 2f
-        c.drawBitmap(src, null, RectF(l, t, l + w, t + h), Paint(Paint.FILTER_BITMAP_FLAG))
+        c.drawBitmap(base, null, RectF(l, t, l + w, t + h), Paint(Paint.FILTER_BITMAP_FLAG))
+        if (base !== src) base.recycle()
         val px = IntArray(FW * fh)
         small.getPixels(px, 0, FW, 0, 0, FW, fh)
         small.recycle()
@@ -118,7 +125,7 @@ object Morph {
     private fun pyramid(g: FloatArray, w: Int, h: Int): List<Level> {
         val l = ArrayList<Level>()
         l.add(Level(g, w, h))
-        for (k in 0 until 3) {
+        for (k in 0 until 4) {
             val p = l[k]
             l.add(down(p.a, p.w, p.h))
         }
@@ -219,7 +226,7 @@ object Morph {
                 v = avg(v, w, h, 1)
             }
         }
-        return Flow(avg(u, fw, fh, 2), avg(v, fw, fh, 2), fw, fh)
+        return Flow(avg(u, fw, fh, 3), avg(v, fw, fh, 3), fw, fh)
     }
 }
 
@@ -231,8 +238,8 @@ class MeshDrawer {
     fun draw(c: Canvas, from: Bitmap, to: Bitmap, pf: PairFlow, t: Float, w: Float, h: Float, crop: Boolean) {
         val f01 = pf.f01 ?: return
         val f10 = pf.f10 ?: return
-        val mx = 40
-        val my = (mx * h / w).roundToInt().coerceIn(8, 96)
+        val mx = 96
+        val my = (mx * h / w).roundToInt().coerceIn(16, 224)
         val need = (mx + 1) * (my + 1) * 2
         if (verts.size != need) verts = FloatArray(need)
         // gambar awal bergeser maju sebesar t, gambar akhir bergeser mundur sebesar (1 - t)
