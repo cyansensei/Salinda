@@ -7,10 +7,12 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,19 +35,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 
 private fun Context.findActivity(): Activity? {
@@ -56,6 +67,8 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
+
+private val Smooth = Easing { f -> f * f * (3f - 2f * f) }
 
 @Composable
 fun PlayerScreen(
@@ -74,8 +87,43 @@ fun PlayerScreen(
     var controls by remember { mutableStateOf(false) }
     var touch by remember { mutableIntStateOf(0) }
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }     // gambar yang tampil penuh
-    var incoming by remember { mutableStateOf<ImageBitmap?>(null) }  // gambar baru yang sedang muncul
+    var shownIndex by remember { mutableIntStateOf(-1) }
+    var incoming by remember { mutableStateOf<ImageBitmap?>(null) }  // gambar baru yang sedang muncul (pudar)
+    var incomingIndex by remember { mutableIntStateOf(-1) }
+    var morph by remember { mutableStateOf<MorphData?>(null) }       // transisi Menyatu yang sedang jalan
+    var modeLabel by remember { mutableStateOf("") }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val fade = remember { Animatable(1f) }
+    val drawer = remember { MeshDrawer() }
+
+    // Hitungan gerak per pasangan gambar, dibuat lebih awal di latar belakang
+    val pairScope = rememberCoroutineScope()
+    val pairs = remember { LinkedHashMap<String, Deferred<PairFlow?>>() }
+    fun pairFor(a: Int, b: Int): Deferred<PairFlow?> {
+        val key = "$a>$b"
+        synchronized(pairs) {
+            pairs[key]?.let { return it }
+            while (pairs.size >= 4) {
+                val first = pairs.keys.first()
+                pairs.remove(first)
+            }
+            val d = pairScope.async(Dispatchers.Default) {
+                try {
+                    val ba = preloader.get(items[a].uri).await()
+                    val bb = preloader.get(items[b].uri).await()
+                    if (ba == null || bb == null || viewSize.width <= 0) {
+                        null
+                    } else {
+                        Morph.compute(ba.asAndroidBitmap(), bb.asAndroidBitmap(), viewSize.width, viewSize.height, settings.penuh)
+                    }
+                } catch (e: Throwable) {
+                    null
+                }
+            }
+            pairs[key] = d
+            return d
+        }
+    }
 
     // Layar penuh sungguhan dan layar tetap menyala selama tayangan
     DisposableEffect(Unit) {
@@ -108,18 +156,50 @@ fun PlayerScreen(
         // selesaikan transisi sebelumnya yang terpotong (misalnya karena ketukan Berikutnya)
         incoming?.let {
             shown = it
+            shownIndex = incomingIndex
             incoming = null
         }
-        if (bmp != null) {
-            if (shown == null || settings.efek == Efek.TANPA || settings.transisiMs <= 0) {
+        morph?.let {
+            shown = it.to
+            shownIndex = it.toIndex
+            morph = null
+        }
+
+        if (bmp != null && !(shown != null && shownIndex == index)) {
+            val cur = shown
+            if (cur == null || settings.efek == Efek.TANPA || settings.transisiMs <= 0) {
                 shown = bmp
+                shownIndex = index
+                modeLabel = ""
             } else {
-                // gambar lama tetap penuh di bawah, gambar baru muncul di atasnya
-                incoming = bmp
-                fade.snapTo(0f)
-                fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
-                shown = bmp
-                incoming = null
+                var done = false
+                modeLabel = "Pudar"
+                if (settings.efek == Efek.MENYATU && shownIndex >= 0 && viewSize.width > 0) {
+                    val pf = pairFor(shownIndex, index).await()
+                    if (pf != null && pf.similar) {
+                        // gambar lama dan baru digeser mengikuti gerak lalu dilebur
+                        morph = MorphData(cur, bmp, index, pf)
+                        modeLabel = "Menyatu"
+                        fade.snapTo(0f)
+                        fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = Smooth))
+                        shown = bmp
+                        shownIndex = index
+                        morph = null
+                        done = true
+                    } else {
+                        modeLabel = "Pudar (gambar berbeda jauh)"
+                    }
+                }
+                if (!done) {
+                    // gambar lama tetap penuh di bawah, gambar baru muncul di atasnya
+                    incoming = bmp
+                    incomingIndex = index
+                    fade.snapTo(0f)
+                    fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
+                    shown = bmp
+                    shownIndex = index
+                    incoming = null
+                }
             }
         }
 
@@ -128,6 +208,7 @@ fun PlayerScreen(
         val prev = items[(index - 1 + n) % n].uri
         preloader.keepOnly(setOf(items[index].uri, next, prev))
         preloader.get(next)
+        if (settings.efek == Efek.MENYATU && n > 1) pairFor(index, (index + 1) % n)
 
         // jeda dihitung setelah transisi selesai, dan berhenti selagi dijeda
         var waited = 0L
@@ -146,6 +227,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onSizeChanged { viewSize = it }
             .pointerInput(Unit) {
                 detectTapGestures {
                     controls = !controls
@@ -153,18 +235,37 @@ fun PlayerScreen(
                 }
             },
     ) {
-        shown?.let {
-            Image(bitmap = it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize())
-        }
-        incoming?.let {
-            Image(
-                bitmap = it,
-                contentDescription = null,
-                contentScale = scale,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { this.alpha = fade.value },
-            )
+        val m = morph
+        if (m != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val p = fade.value
+                drawIntoCanvas { cv ->
+                    drawer.draw(
+                        cv.nativeCanvas,
+                        m.from.asAndroidBitmap(),
+                        m.to.asAndroidBitmap(),
+                        m.pf,
+                        p,
+                        size.width,
+                        size.height,
+                        settings.penuh,
+                    )
+                }
+            }
+        } else {
+            shown?.let {
+                Image(bitmap = it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize())
+            }
+            incoming?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = null,
+                    contentScale = scale,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { this.alpha = fade.value },
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -181,12 +282,9 @@ fun PlayerScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    "${index + 1} / $n  ·  ${items[index].name}",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                )
+                val info = "${index + 1} / $n  ·  ${items[index].name}" +
+                    (if (settings.efek != Efek.TANPA && modeLabel.isNotEmpty()) "  ·  $modeLabel" else "")
+                Text(info, color = Color.White, fontSize = 13.sp, maxLines = 1)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

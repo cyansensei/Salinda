@@ -92,6 +92,7 @@ fun SettingsScreen(
             Text("Efek transisi", fontWeight = FontWeight.Medium)
             RadioRow("Tanpa transisi", settings.efek == Efek.TANPA) { onChange(settings.copy(efek = Efek.TANPA)) }
             RadioRow("Pudar (tanpa layar gelap)", settings.efek == Efek.PUDAR) { onChange(settings.copy(efek = Efek.PUDAR)) }
+            RadioRow("Menyatu (untuk gambar yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
         }
 
         OutlinedTextField(
@@ -101,7 +102,7 @@ fun SettingsScreen(
                 parseSeconds(t)?.let { onChange(settings.copy(transisiMs = it)) }
             },
             label = { Text("Durasi transisi (detik)") },
-            supportingText = { Text("Boleh 0. Tidak dipakai jika tanpa transisi.") },
+            supportingText = { Text("Boleh 0. Tidak dipakai jika tanpa transisi. Menyatu butuh gambar yang mirip, misalnya foto beruntun. Jika berbeda jauh, otomatis dipakai pudar.") },
             singleLine = true,
             enabled = settings.efek != Efek.TANPA,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

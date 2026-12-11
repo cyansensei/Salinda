@@ -16,8 +16,7 @@ Kalau build gagal, buka log langkah yang merah dan salin pesan errornya.
 
 - Pilih folder (disimpan, jadi folder terakhir terbuka sendiri)
 - Jeda dan durasi transisi, boleh 0 dan boleh desimal (`0,5`)
-- Efek: tanpa transisi, pudar
+- Efek: tanpa transisi, pudar, menyatu (penengah gerak untuk gambar yang mirip)
 - Ketuk layar di mana saja: muncul Sebelumnya, Jeda/Putar, Berikutnya, Pengaturan
 - Layar penuh sungguhan dan layar tetap menyala saat tayangan
 
-Efek Menyatu (penengah gambar mirip) belum dimasukkan di versi pertama ini.
