@@ -60,7 +60,7 @@ fun SettingsScreen(
     ) {
         Text("Galeri Berurut", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
         Text(
-            "Gambar tampil bergantian sesuai nomor di nama file, misalnya 1-pantai.jpg, 2-gunung.jpg, 10-kota.jpg.",
+            "Gambar, GIF, WebP, dan video tampil bergantian sesuai nomor di nama file, misalnya 1-pantai.jpg, 2-gunung.jpg, 10-kota.jpg.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -71,7 +71,7 @@ fun SettingsScreen(
             when {
                 loading -> Text("Membaca folder…")
                 error != null -> Text(error, color = MaterialTheme.colorScheme.error)
-                folderName != null -> Text("$folderName  ·  $count gambar")
+                folderName != null -> Text("$folderName  ·  $count file")
             }
         }
 
@@ -82,7 +82,7 @@ fun SettingsScreen(
                 parseSeconds(t)?.let { onChange(settings.copy(jedaMs = it)) }
             },
             label = { Text("Jeda (detik)") },
-            supportingText = { Text("Lama gambar diam setelah transisi selesai. Boleh 0.") },
+            supportingText = { Text("Lama gambar tampil setelah transisi. Boleh 0. Video diputar sampai habis, GIF dan WebP animasi minimal satu putaran.") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
@@ -92,7 +92,7 @@ fun SettingsScreen(
             Text("Efek transisi", fontWeight = FontWeight.Medium)
             RadioRow("Tanpa transisi", settings.efek == Efek.TANPA) { onChange(settings.copy(efek = Efek.TANPA)) }
             RadioRow("Pudar (tanpa layar gelap)", settings.efek == Efek.PUDAR) { onChange(settings.copy(efek = Efek.PUDAR)) }
-            RadioRow("Menyatu (untuk gambar yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
+            RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
         }
 
         OutlinedTextField(
@@ -115,6 +115,12 @@ fun SettingsScreen(
             RadioRow("Penuh layar (bagian pinggir terpotong)", settings.penuh) { onChange(settings.copy(penuh = true)) }
         }
 
+        Column {
+            Text("Suara video", fontWeight = FontWeight.Medium)
+            RadioRow("Nyala", settings.suara) { onChange(settings.copy(suara = true)) }
+            RadioRow("Mati", !settings.suara) { onChange(settings.copy(suara = false)) }
+        }
+
         Button(
             onClick = onStart,
             enabled = count > 0 && !loading,
@@ -123,7 +129,7 @@ fun SettingsScreen(
             Text("Mulai")
         }
         Text(
-            "Saat tayangan berjalan, ketuk layar di mana saja untuk memunculkan tombol kendali.",
+            "Saat tayangan berjalan, ketuk layar di mana saja untuk memunculkan tombol kendali. Ketuk lagi untuk menyembunyikannya.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

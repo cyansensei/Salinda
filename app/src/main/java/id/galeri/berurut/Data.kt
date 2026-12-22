@@ -4,8 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 
-/** Satu gambar di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
-data class Item(val name: String, val uri: Uri, val num: Long?)
+/** Satu gambar atau video di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
+data class Item(val name: String, val uri: Uri, val num: Long?, val video: Boolean = false)
 
 enum class Efek { TANPA, PUDAR, MENYATU }
 
@@ -15,6 +15,7 @@ data class Settings(
     val efek: Efek = Efek.PUDAR,
     /** true = gambar memenuhi layar (dipotong), false = gambar utuh dengan pinggir hitam */
     val penuh: Boolean = false,
+    val suara: Boolean = true,
 )
 
 class Prefs(ctx: Context) {
@@ -31,6 +32,7 @@ class Prefs(ctx: Context) {
         transisiMs = sp.getLong("transisi", 1000),
         efek = runCatching { Efek.valueOf(sp.getString("efek", "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
         penuh = sp.getBoolean("penuh", false),
+        suara = sp.getBoolean("suara", true),
     )
 
     fun saveSettings(s: Settings) {
@@ -39,6 +41,7 @@ class Prefs(ctx: Context) {
             .putLong("transisi", s.transisiMs)
             .putString("efek", s.efek.name)
             .putBoolean("penuh", s.penuh)
+            .putBoolean("suara", s.suara)
             .apply()
     }
 }
@@ -76,8 +79,9 @@ private val itemOrder = Comparator<Item> { a, b ->
 }
 
 private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+private val videoExt = setOf("mp4", "m4v", "webm", "mkv", "3gp", "mov")
 
-/** Baca semua gambar di folder (termasuk subfolder sampai 3 tingkat), lalu urutkan. */
+/** Baca semua gambar dan video di folder (termasuk subfolder sampai 3 tingkat), lalu urutkan. */
 fun listImages(ctx: Context, tree: Uri): List<Item> {
     val root = DocumentFile.fromTreeUri(ctx, tree) ?: return emptyList()
     val out = ArrayList<Item>()
@@ -87,9 +91,12 @@ fun listImages(ctx: Context, tree: Uri): List<Item> {
                 if (depth < 3) walk(f, depth + 1)
             } else {
                 val n = f.name ?: continue
-                val ok = (f.type?.startsWith("image/") == true) ||
-                    n.substringAfterLast('.', "").lowercase() in imageExt
-                if (ok) out.add(Item(n, f.uri, numberOf(n)))
+                val ext = n.substringAfterLast('.', "").lowercase()
+                val type = f.type.orEmpty()
+                val video = type.startsWith("video/") || ext in videoExt
+                if (video || type.startsWith("image/") || ext in imageExt) {
+                    out.add(Item(n, f.uri, numberOf(n), video))
+                }
             }
         }
     }

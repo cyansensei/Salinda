@@ -77,7 +77,7 @@ fun GaleriApp() {
             }
             items = list
             loading = false
-            if (list.isEmpty()) error = "Tidak ada gambar di folder ini."
+            if (list.isEmpty()) error = "Tidak ada gambar atau video di folder ini."
         }
     }
 
