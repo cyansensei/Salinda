@@ -93,6 +93,13 @@ fun SettingsScreen(
             RadioRow("Tanpa transisi", settings.efek == Efek.TANPA) { onChange(settings.copy(efek = Efek.TANPA)) }
             RadioRow("Pudar (tanpa layar gelap)", settings.efek == Efek.PUDAR) { onChange(settings.copy(efek = Efek.PUDAR)) }
             RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
+            RadioRow("AI (percobaan, untuk ilustrasi/anime)", settings.efek == Efek.AI) { onChange(settings.copy(efek = Efek.AI)) }
+            if (settings.efek == Efek.AI) {
+                Text(
+                    "Frame perantara dihitung saat tayangan berjalan lalu disimpan. Selama belum siap dipakai pudar. Progresnya terlihat di menu bawah.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         OutlinedTextField(

@@ -7,3 +7,7 @@ local.properties
 captures/
 *.jks
 *.keystore
+
+# ncnn diunduh saat build
+app/src/main/cpp/ncnn/
+app/.cxx/

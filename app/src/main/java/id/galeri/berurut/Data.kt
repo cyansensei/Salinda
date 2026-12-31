@@ -7,7 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 /** Satu gambar atau video di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
 data class Item(val name: String, val uri: Uri, val num: Long?, val video: Boolean = false)
 
-enum class Efek { TANPA, PUDAR, MENYATU }
+enum class Efek { TANPA, PUDAR, MENYATU, AI }
 
 data class Settings(
     val jedaMs: Long = 3000,

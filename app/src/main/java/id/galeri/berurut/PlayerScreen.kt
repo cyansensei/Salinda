@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,6 +62,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private fun Context.findActivity(): Activity? {
@@ -93,6 +96,8 @@ fun PlayerScreen(
     var incoming by remember { mutableStateOf<Frame?>(null) }        // media baru yang sedang muncul
     var resumed by remember { mutableStateOf(true) }                 // false saat aplikasi di latar belakang
     var morph by remember { mutableStateOf<MorphData?>(null) }       // transisi Menyatu yang sedang jalan
+    var aiFrames by remember { mutableStateOf<List<ImageBitmap>?>(null) } // transisi AI yang sedang jalan
+    var aiStatus by remember { mutableStateOf("") }
     var modeLabel by remember { mutableStateOf("") }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val fade = remember { Animatable(1f) }
@@ -124,6 +129,53 @@ fun PlayerScreen(
             }
             pairs[key] = d
             return d
+        }
+    }
+
+    val aiCache = remember(viewSize) {
+        if (settings.efek == Efek.AI && settings.transisiMs > 0 && viewSize.width > 0) {
+            AiCache(ctx.applicationContext, viewSize.width, viewSize.height, settings.penuh, settings.transisiMs)
+        } else {
+            null
+        }
+    }
+    // frame AI untuk perpindahan berikutnya, dimuat lebih awal
+    val aiNext = remember { HashMap<String, List<ImageBitmap>>() }
+
+    // Hitung frame AI di latar belakang, mulai dari posisi awal, satu pasangan demi satu
+    LaunchedEffect(aiCache) {
+        val cache = aiCache ?: return@LaunchedEffect
+        val pairsToDo = (0 until n).map { (index + it) % n }
+            .map { items[it] to items[(it + 1) % n] }
+            .filter { (a, b) -> n > 1 && !a.video && !b.video }
+        withContext(Dispatchers.Default) {
+            if (!Rife.prepare(ctx.applicationContext)) {
+                aiStatus = "AI tidak didukung di HP ini"
+                return@withContext
+            }
+            var done = 0
+            var failed = 0
+            for ((a, b) in pairsToDo) {
+                ensureActive()
+                aiStatus = "AI siap $done/${pairsToDo.size}"
+                val ok = try {
+                    cache.has(a.uri, b.uri) || run {
+                        // dekode terpisah supaya tidak terbuang oleh pemutar; animasi dilewati
+                        val moving = listOf(a, b).any { item ->
+                            (ctx.contentResolver.openInputStream(item.uri)?.use { animationDurationMs(it) } ?: 0L) > 0
+                        }
+                        val x = if (moving) null else ImageLoader.decode(ctx, a.uri, 1600)
+                        val y = if (moving) null else ImageLoader.decode(ctx, b.uri, 1600)
+                        x != null && y != null && cache.build(a.uri, b.uri, x, y)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    false
+                }
+                if (ok) done++ else failed++
+            }
+            aiStatus = "AI siap $done/${pairsToDo.size}" + (if (failed > 0) " ($failed dilewati)" else "")
         }
     }
 
@@ -161,6 +213,7 @@ fun PlayerScreen(
             if (it.ready.isCompleted) shown = it
             incoming = null
         }
+        aiFrames = null
         morph?.let {
             shown = Frame(it.toIndex, Media.Still(it.to))
             morph = null
@@ -195,6 +248,24 @@ fun PlayerScreen(
                 }
             }
 
+            if (animate && settings.efek == Efek.AI && oldMedia is Media.Still && media is Media.Still) {
+                val from = items[old!!.index].uri
+                val to = items[index].uri
+                val frames = aiNext["$from>$to"]
+                    ?: withContext(Dispatchers.IO) { aiCache?.frames(from, to) }
+                if (frames != null) {
+                    fade.snapTo(0f)
+                    aiFrames = frames
+                    modeLabel = "AI"
+                    fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
+                    shown = Frame(index, media)
+                    aiFrames = null
+                    done = true
+                } else {
+                    modeLabel = "Pudar (AI belum siap)"
+                }
+            }
+
             if (!done) {
                 // media lama tetap penuh di bawah, media baru muncul di atasnya setelah siap
                 val next = Frame(index, media)
@@ -226,7 +297,18 @@ fun PlayerScreen(
             }
         }
 
+        aiNext.clear()
+
         val current = shown?.takeIf { it.index == index }
+        // muat frame AI berikutnya selagi gambar ini tampil
+        val preloadStart = System.currentTimeMillis()
+        if (n > 1 && aiCache != null) {
+            val from = items[index].uri
+            val to = nextItem.uri
+            withContext(Dispatchers.IO) { aiCache.frames(from, to) }?.let { aiNext["$from>$to"] = it }
+        }
+        val preloadMs = System.currentTimeMillis() - preloadStart
+
         if (!failed && current != null && current.media is Media.Video) {
             // video diputar sampai habis, jeda tidak dipakai
             current.finished.await()
@@ -239,7 +321,7 @@ fun PlayerScreen(
                     val loops = maxOf(1L, (settings.jedaMs + d - 1) / d)
                     maxOf(0L, loops * d - transitionMs)
                 }
-                else -> settings.jedaMs
+                else -> maxOf(0L, settings.jedaMs - preloadMs)
             }
             // dihitung setelah transisi selesai, dan berhenti selagi dijeda
             var waited = 0L
@@ -264,7 +346,13 @@ fun PlayerScreen(
             },
     ) {
         val m = morph
-        if (m != null) {
+        val ai = aiFrames
+        if (ai != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val i = (fade.value * (ai.size - 1)).toInt().coerceIn(0, ai.size - 1)
+                drawImage(ai[i], dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+            }
+        } else if (m != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val p = fade.value
                 drawIntoCanvas { cv ->
@@ -315,9 +403,10 @@ fun PlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val info = "${index + 1} / $n  ·  ${items[index].name}" +
+                    (if (settings.efek == Efek.AI && aiStatus.isNotEmpty()) "  ·  $aiStatus" else "") +
                     (if (settings.efek != Efek.TANPA && modeLabel.isNotEmpty()) "  ·  $modeLabel" else "")
                 (incoming ?: shown)?.let { if (it.durationMs > 0) ProgressLine(it) }
-                Text(info, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                Text(info, color = Color.White, fontSize = 13.sp, maxLines = 2)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
