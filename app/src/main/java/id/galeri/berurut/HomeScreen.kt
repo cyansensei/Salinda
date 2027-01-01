@@ -193,35 +193,14 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
             1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
             else -> {
-                fun layer(x: Float, y: Float, tilt: Float) = Modifier
+                // lapisan belakang lebih sempit, jadi hanya menyembul di atas, tidak di pojok kanan
+                fun layer(side: Int, top: Int, bottom: Int) = Modifier
                     .fillMaxSize()
-                    .padding(11.dp)
-                    .graphicsLayer {
-                        rotationZ = tilt
-                        translationX = x.dp.toPx()
-                        translationY = y.dp.toPx()
-                        shadowElevation = 6.dp.toPx()
-                        shape = TileShape
-                    }
-                val edge = Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), TileShape)
-                if (folders.size > 2) Cover(folders[2].uri, layer(-5f, -2f, -10f).then(edge), 0.35f)
-                Cover(folders[1].uri, layer(5f, -1f, 8f).then(edge), 0.2f)
-                val front = layer(0f, 3f, -1f)
-                Cover(folders[0].uri, front.then(edge))
-                Box(front) {
-                    Text(
-                        "${folders.size}",
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xCC000000))
-                            .padding(horizontal = 9.dp, vertical = 2.dp),
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                    .padding(start = side.dp, end = side.dp, top = top.dp, bottom = bottom.dp)
+                    .shadow(10.dp, TileShape)
+                if (folders.size > 2) Cover(folders[2].uri, layer(18, 0, 20), 0.6f)
+                Cover(folders[1].uri, layer(9, 9, 10), 0.4f)
+                Cover(folders[0].uri, layer(0, 18, 0))
             }
         }
         // selagi memilih folder, tandai kelompok sebagai tujuan

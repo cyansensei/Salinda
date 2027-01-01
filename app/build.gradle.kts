@@ -12,8 +12,8 @@ android {
         applicationId = "id.galeri.berurut"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.1"
+        versionCode = 13
+        versionName = "2.2"
     }
 
     // Kunci tanda tangan tetap dari GitHub Secrets, supaya update bisa dipasang tanpa uninstall

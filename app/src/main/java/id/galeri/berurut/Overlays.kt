@@ -6,7 +6,6 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -166,8 +165,8 @@ fun GroupOverlay(
                 .background(Color(0xE6080C0A))
                 .clickable(remember { MutableInteractionSource() }, indication = null) { close() },
         )
-        val width = min(maxWidth * 0.66f, maxHeight * 0.48f)
-        val step = maxWidth * 0.17f
+        val width = min(maxWidth * 0.52f, maxHeight * 0.38f)
+        val step = maxWidth * 0.24f
         Box(
             Modifier
                 .fillMaxSize()
@@ -287,7 +286,6 @@ private fun FloatingCard(
                 .shadow(18.dp, shape)
                 .clip(shape)
                 .background(Color(0xFF1F2823))
-                .border(1.dp, Color.White.copy(alpha = 0.3f), shape)
                 .combinedClickable(onClick = { onClick(center) }, onLongClick = onLongClick),
         ) {
             CoverImage(folder)
