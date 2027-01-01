@@ -1,5 +1,6 @@
 package id.galeri.berurut
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -174,27 +175,39 @@ private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
     }
 }
 
+/** Satu kartu di dalam tumpukan: diperkecil, diputar searah jarum jam dari pojok kanan bawah. */
+private fun BoxScope.stackLayer(tilt: Float): Modifier = Modifier
+    .align(Alignment.CenterStart)
+    .fillMaxWidth(0.83f)
+    .aspectRatio(2f / 3f)
+    .graphicsLayer {
+        transformOrigin = TransformOrigin(1f, 1f)
+        rotationZ = tilt
+    }
+
+/** Folder tanpa kelompok: tampil seperti tumpukan, tetapi kartu belakangnya kosong. */
 @Composable
 private fun FolderTile(folder: String, selected: Boolean, progress: Float, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .aspectRatio(Display.ratio)
-            .softShadow()
-            .clip(TileShape)
-            .clickable(onClick = onClick),
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick),
     ) {
-        Cover(folder, Modifier.fillMaxSize(), if (selected) 0.35f else 0f)
-        if (progress > 0f) {
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x80000000)))
-            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(accent))
-        }
-        if (selected) {
-            Box(Modifier.fillMaxSize().border(3.dp, accent, TileShape))
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(accent),
-                contentAlignment = Alignment.Center,
-            ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+        Cover(null, stackLayer(8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
+        Box(stackLayer(0f).softShadow(16.dp, 5.dp, (-2).dp, 0.85f).clip(TileShape)) {
+            Cover(folder, Modifier.fillMaxSize(), if (selected) 0.35f else 0f)
+            if (progress > 0f) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x80000000)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(accent))
+            }
+            if (selected) {
+                Box(Modifier.fillMaxSize().border(3.dp, accent, TileShape))
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(accent),
+                    contentAlignment = Alignment.Center,
+                ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+            }
         }
     }
 }
@@ -216,7 +229,10 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                 Modifier.fillMaxSize().background(TileColor.copy(alpha = 0.5f)).border(1.5.dp, accent.copy(alpha = 0.45f), TileShape),
                 contentAlignment = Alignment.Center,
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
-            1 -> Cover(folders[0].uri, Modifier.fillMaxSize().softShadow())
+            1 -> {
+                Cover(null, stackLayer(8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
+                Cover(folders[0].uri, stackLayer(0f).softShadow(16.dp, 5.dp, (-2).dp, 0.85f))
+            }
             else -> {
                 // tumpukan diperkecil supaya lapisan miring muat di dalam ubin sendiri;
                 // lapisan belakang diputar searah jarum jam dari pojok kanan bawah
