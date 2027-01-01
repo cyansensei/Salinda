@@ -1,8 +1,7 @@
 package id.galeri.berurut
 
 import android.content.Context
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,7 +17,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -55,9 +53,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -225,7 +221,7 @@ fun HomeScreen(
 ) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    var selected by remember(category) { mutableStateOf(emptySet<String>()) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
     var removingGroup by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
@@ -244,8 +240,7 @@ fun HomeScreen(
             }
             val key = uri.toString()
             Library.add(ctx, key, folderName(ctx, key))
-            if (category != null) Library.move(ctx, key, category)
-        }
+                    }
     }
 
     fun toggle(uri: String) {
@@ -300,12 +295,15 @@ fun HomeScreen(
             }
         }
 
-    BackHandler(enabled = selecting || category != null) {
-        if (selecting) selected = emptySet() else onCategory(null)
+    var menu by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selecting || menu) {
+        if (menu) menu = false else selected = emptySet()
     }
 
-    val shown = Library.folders.filter { it.category == (category ?: "") }
+    val shown = Library.folders.filter { it.category == "" }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -317,36 +315,18 @@ fun HomeScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { selected = emptySet() }) { Text("Batal") }
                 Text("${selected.size} dipilih", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                if (category != null) TextButton(onClick = { moveSelected("") }) { Text("Keluarkan") }
                 TextButton(onClick = { removing = true }) { Text("Hapus") }
             }
-            if (category == null) {
-                Text(
-                    if (Library.categories.isEmpty()) "Belum ada kelompok. Batalkan, lalu tekan Tambah kategori."
-                    else "Ketuk sebuah kelompok untuk memasukkan.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            if (category != null) TextButton(onClick = { onCategory(null) }) { Text("‹ Kembali") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { picker.launch(null) }, modifier = Modifier.weight(1f)) { Text("Tambah folder") }
-                if (category == null) {
-                    OutlinedButton(onClick = { Library.addCategory(ctx) }, modifier = Modifier.weight(1f)) {
-                        Text("Tambah kategori")
-                    }
-                }
-            }
-            if (category != null && shown.isEmpty()) {
-                Text(
-                    "Kelompok ini masih kosong. Kembali, seret folder ke kelompok ini.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                if (Library.categories.isEmpty()) "Belum ada kelompok. Batalkan, lalu buat lewat tombol +."
+                else "Ketuk sebuah kelompok untuk memasukkan.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         LazyVerticalGrid(
             state = gridState,
-            modifier = Modifier.fillMaxSize().pointerInput(category) {
+            contentPadding = PaddingValues(bottom = 96.dp),
+            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 // tekan lama lalu seret; dibaca lebih dulu dari ubin dan gulir
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -405,7 +385,6 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (category == null) {
                 items(Library.categories, key = { "k:$it" }) { group ->
                     val key = "k:$group"
                     Box(Modifier.dragged(key)) {
@@ -423,22 +402,8 @@ fun HomeScreen(
                         )
                     }
                 }
-            }
             itemsIndexed(shown, key = { _, f -> f.uri }) { i, f ->
-                // isi kelompok "mekar" satu per satu saat dibuka
-                val bloom = remember { Animatable(if (category != null) 0.5f else 1f) }
-                LaunchedEffect(Unit) {
-                    if (bloom.value < 1f) {
-                        delay(minOf(i, 12) * 35L)
-                        bloom.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 400f))
-                    }
-                }
-                Box(
-                    Modifier.dragged(f.uri).graphicsLayer {
-                        scaleX = bloom.value
-                        scaleY = bloom.value
-                    },
-                ) {
+                Box(Modifier.dragged(f.uri)) {
                     FolderTile(
                         folder = f.uri,
                         selected = f.uri in selected,
@@ -455,6 +420,38 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (!selecting && category == null) {
+        SpeedDial(
+            open = menu,
+            onToggle = { menu = !menu },
+            onFolder = {
+                menu = false
+                picker.launch(null)
+            },
+            onGroup = {
+                menu = false
+                Library.addCategory(ctx)
+            },
+        )
+    }
+
+    if (category != null) {
+        GroupOverlay(
+            folders = Library.folders.filter { it.category == category },
+            from = centers["k:$category"] ?: TransformOrigin.Center,
+            onClose = { onCategory(null) },
+            onOpen = { uri, origin ->
+                onOrigin(origin)
+                onOpen(uri)
+            },
+            onRemove = { uri ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                Library.move(ctx, uri, "")
+            },
+        )
+    }
     }
 
     removingGroup?.let { group ->

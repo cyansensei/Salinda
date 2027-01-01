@@ -83,19 +83,18 @@ fun GaleriApp() {
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
 
     AnimatedContent(
-        targetState = selected to category,
+        targetState = selected,
         transitionSpec = {
-            val opening = (initialState.first == null && targetState.first != null) ||
-                (initialState.second == null && targetState.second != null)
+            val opening = targetState != null
             val enter = fadeIn(tween(260)) +
                 scaleIn(tween(320), initialScale = if (opening) 0.4f else 1.06f, transformOrigin = if (opening) origin else TransformOrigin.Center)
             enter togetherWith fadeOut(tween(180))
         },
         label = "layar",
-    ) { (folder, group) ->
+    ) { folder ->
         if (folder == null) {
             HomeScreen(
-                category = group,
+                category = category,
                 onCategory = { category = it },
                 onOpen = { selected = it },
                 onOrigin = { origin = it },
