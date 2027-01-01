@@ -5,7 +5,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
@@ -116,6 +115,9 @@ private fun DialItem(open: Boolean, delayMs: Int, label: String, onClick: () -> 
     }
 }
 
+/** Kartu yang terakhir di depan, supaya tidak balik ke awal setelah membuka folder. */
+private var lastFront = ""
+
 /**
  * Isi kelompok keluar dari tumpukannya lalu mengambang. Satu kartu selalu di depan.
  * Ketuk kartu di belakang untuk membawanya ke depan, ketuk kartu depan untuk membuka.
@@ -135,7 +137,7 @@ fun GroupOverlay(
     var closing by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     // folder di depan; diingat supaya tetap di depan setelah kembali dari folder itu
-    var front by rememberSaveable { mutableStateOf("") }
+    var front by remember { mutableStateOf(lastFront) }
     val n = folders.size
     val focus = folders.indexOfFirst { it.uri == front }.coerceAtLeast(0)
     LaunchedEffect(Unit) { dim.animateTo(1f, tween(220)) }
@@ -152,6 +154,7 @@ fun GroupOverlay(
 
     fun turn(step: Int) {
         if (n > 1) front = folders[(focus + step + n) % n].uri
+        lastFront = front
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -197,6 +200,7 @@ fun GroupOverlay(
                             if (!closing && chosen == null) {
                                 if (place != 0) {
                                     front = f.uri
+                                    lastFront = f.uri
                                 } else {
                                     chosen = f.uri
                                     scope.launch {
