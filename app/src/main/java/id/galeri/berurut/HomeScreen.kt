@@ -1,5 +1,9 @@
 package id.galeri.berurut
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.BoxScope
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
@@ -80,7 +84,7 @@ object Thumbs {
     private fun file(ctx: Context, folder: String): File {
         val hash = java.security.MessageDigest.getInstance("MD5")
             .digest(folder.toByteArray()).joinToString("") { "%02x".format(it) }
-        return File(File(ctx.filesDir, "thumbs").apply { mkdirs() }, "$hash.jpg")
+        return File(File(ctx.filesDir, "thumbs2").apply { mkdirs() }, "$hash.jpg")
     }
 
     fun get(folder: String): ImageBitmap? = cache[folder]
@@ -105,7 +109,7 @@ object Thumbs {
     suspend fun save(ctx: Context, folder: String, first: Item) {
         val image = withContext(Dispatchers.IO) {
             runCatching {
-                val bitmap = ImageLoader.decode(ctx, first.uri, 480)
+                val bitmap = ImageLoader.decode(ctx, first.uri, 1000)
                 bitmap?.also { b ->
                     file(ctx, folder).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 }?.asImageBitmap()
@@ -123,15 +127,25 @@ object Thumbs {
 private val TileShape = RoundedCornerShape(12.dp)
 private val TileColor = Color(0xFF1F2823)
 
+/** Gambar kecil folder, atau ikon mata dicoret kalau thumbnail disembunyikan. */
+@Composable
+fun BoxScope.CoverImage(folder: String?) {
+    if (Display.hidden) {
+        if (folder != null) EyeIcon(true, Color.White.copy(alpha = 0.35f), Modifier.align(Alignment.Center).size(32.dp))
+    } else {
+        folder?.let { Thumbs.get(it) }?.let {
+            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
 /** Satu lapisan kartu: gambar kecil folder, bisa diredupkan untuk lapisan belakang. */
 @Composable
 private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
     val ctx = LocalContext.current.applicationContext
     LaunchedEffect(folder) { folder?.let { Thumbs.load(ctx, it) } }
     Box(modifier.clip(TileShape).background(TileColor)) {
-        folder?.let { Thumbs.get(it) }?.let {
-            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
+        CoverImage(folder)
         if (shade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shade)))
     }
 }
@@ -141,7 +155,7 @@ private fun FolderTile(folder: String, selected: Boolean, progress: Float, onCli
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
-            .aspectRatio(1f)
+            .aspectRatio(Display.ratio)
             .clip(TileShape)
             .clickable(onClick = onClick),
     ) {
@@ -169,8 +183,7 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
-            .aspectRatio(1f)
-            .clip(TileShape)
+            .aspectRatio(Display.ratio)
             .clickable(onClick = onClick),
     ) {
         when (folders.size) {
@@ -180,21 +193,29 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
             1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
             else -> {
-                // lapisan paling belakang hanya ada kalau isinya 3 atau lebih
-                if (folders.size > 2) {
-                    Cover(folders[2].uri, Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, bottom = 16.dp), 0.6f)
-                }
-                Cover(folders[1].uri, Modifier.fillMaxSize().padding(start = 7.dp, end = 7.dp, top = 6.dp, bottom = 8.dp), 0.4f)
-                val front = Modifier.fillMaxSize().padding(top = 12.dp)
-                Cover(folders[0].uri, front)
-                Box(front.border(1.dp, Color.White.copy(alpha = 0.18f), TileShape)) {
+                fun layer(x: Float, y: Float, tilt: Float) = Modifier
+                    .fillMaxSize()
+                    .padding(11.dp)
+                    .graphicsLayer {
+                        rotationZ = tilt
+                        translationX = x.dp.toPx()
+                        translationY = y.dp.toPx()
+                        shadowElevation = 6.dp.toPx()
+                        shape = TileShape
+                    }
+                val edge = Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), TileShape)
+                if (folders.size > 2) Cover(folders[2].uri, layer(-5f, -2f, -10f).then(edge), 0.35f)
+                Cover(folders[1].uri, layer(5f, -1f, 8f).then(edge), 0.2f)
+                val front = layer(0f, 3f, -1f)
+                Cover(folders[0].uri, front.then(edge))
+                Box(front) {
                     Text(
                         "${folders.size}",
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(Color(0xB0000000))
+                            .background(Color(0xCC000000))
                             .padding(horizontal = 9.dp, vertical = 2.dp),
                         color = Color.White,
                         fontSize = 12.sp,
@@ -254,7 +275,8 @@ fun HomeScreen(
 
     fun itemAt(p: Offset): String? = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
         p.x >= it.offset.x && p.x < it.offset.x + it.size.width &&
-            p.y >= it.offset.y && p.y < it.offset.y + it.size.height
+            p.y + gridState.layoutInfo.viewportStartOffset >= it.offset.y &&
+            p.y + gridState.layoutInfo.viewportStartOffset < it.offset.y + it.size.height
     }?.key as? String
 
     /** Tekan lama tanpa digeser. */
@@ -325,7 +347,7 @@ fun HomeScreen(
         }
         LazyVerticalGrid(
             state = gridState,
-            contentPadding = PaddingValues(bottom = 96.dp),
+            contentPadding = PaddingValues(top = if (selecting) 0.dp else 56.dp, bottom = 96.dp),
             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 // tekan lama lalu seret; dibaca lebih dulu dari ubin dan gulir
                 awaitEachGesture {
@@ -381,7 +403,7 @@ fun HomeScreen(
                     }
                 }
             },
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(if (Display.tall) 2 else 3),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -423,6 +445,7 @@ fun HomeScreen(
     }
 
     if (!selecting && category == null) {
+        OptionsButton(Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(12.dp))
         SpeedDial(
             open = menu,
             onToggle = { menu = !menu },
@@ -492,5 +515,42 @@ fun HomeScreen(
             },
             dismissButton = { TextButton(onClick = { removing = false }) { Text("Batal") } },
         )
+    }
+}
+
+/** Tombol titik tiga melayang di kanan atas. */
+@Composable
+private fun OptionsButton(modifier: Modifier) {
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onSurface
+    Box(modifier) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .shadow(8.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color(0xF0252F2A))
+                .clickable { open = true },
+            contentAlignment = Alignment.Center,
+        ) { Text("⋮", fontSize = 22.sp, color = color, fontWeight = FontWeight.Bold) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(if (Display.hidden) "Tampilkan semua thumbnail" else "Sembunyikan semua thumbnail") },
+                leadingIcon = { EyeIcon(!Display.hidden, color) },
+                onClick = {
+                    Display.toggleHidden(ctx)
+                    open = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(if (Display.tall) "Grid 3 kotak" else "Grid 2 kotak memanjang") },
+                leadingIcon = { GridIcon(if (Display.tall) 3 else 2, color) },
+                onClick = {
+                    Display.toggleTall(ctx)
+                    open = false
+                },
+            )
+        }
     }
 }

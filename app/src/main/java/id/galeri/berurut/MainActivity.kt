@@ -65,6 +65,7 @@ fun GaleriApp() {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx.applicationContext) }
     remember { Library.load(ctx.applicationContext) }
+    remember { Display.load(ctx.applicationContext) }
     // bersihkan sisa hasil dan model transisi AI dari versi sebelumnya
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -72,6 +73,7 @@ fun GaleriApp() {
                 File(ctx.noBackupFilesDir, "ai2"),
                 File(ctx.filesDir, "rife-v4.6"),
                 File(ctx.cacheDir, "ai"),
+                File(ctx.filesDir, "thumbs"),
             ).forEach { it.deleteRecursively() }
         }
     }

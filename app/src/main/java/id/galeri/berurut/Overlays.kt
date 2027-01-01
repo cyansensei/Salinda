@@ -1,5 +1,13 @@
 package id.galeri.berurut
 
+import kotlin.math.abs
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -20,7 +28,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -29,18 +36,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
@@ -62,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -117,8 +117,9 @@ private fun DialItem(open: Boolean, delayMs: Int, label: String, onClick: () -> 
 }
 
 /**
- * Isi kelompok keluar dari tumpukannya lalu mengambang. Sedikit kartu disusun seperti kipas,
- * lebih dari empat jadi grid. Ketuk kartu untuk membuka, tekan lama untuk mengeluarkan.
+ * Isi kelompok keluar dari tumpukannya lalu mengambang. Satu kartu selalu di depan.
+ * Ketuk kartu di belakang untuk membawanya ke depan, ketuk kartu depan untuk membuka.
+ * Geser untuk memutar, tekan lama untuk mengeluarkan.
  */
 @Composable
 fun GroupOverlay(
@@ -133,6 +134,10 @@ fun GroupOverlay(
     val dim = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
+    // folder di depan; diingat supaya tetap di depan setelah kembali dari folder itu
+    var front by rememberSaveable { mutableStateOf("") }
+    val n = folders.size
+    val focus = folders.indexOfFirst { it.uri == front }.coerceAtLeast(0)
     LaunchedEffect(Unit) { dim.animateTo(1f, tween(220)) }
 
     fun close() {
@@ -145,74 +150,74 @@ fun GroupOverlay(
     }
     BackHandler { close() }
 
-    fun choose(uri: String, center: TransformOrigin) {
-        if (closing || chosen != null) return
-        chosen = uri
-        scope.launch {
-            delay(220)
-            onOpen(uri, center)
-        }
-    }
-
-    val card: @Composable (Int, Folder, Float, Modifier) -> Unit = { i, f, tilt, modifier ->
-        FloatingCard(
-            index = i,
-            folder = f.uri,
-            tilt = tilt,
-            origin = Offset(from.pivotFractionX * root.width, from.pivotFractionY * root.height),
-            closing = closing,
-            chosen = chosen,
-            modifier = modifier,
-            onClick = { c -> choose(f.uri, TransformOrigin(c.x / root.width, c.y / root.height)) },
-            onLongClick = { onRemove(f.uri) },
-        )
+    fun turn(step: Int) {
+        if (n > 1) front = folders[(focus + step + n) % n].uri
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val drag = remember { FloatArray(1) }
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = dim.value }
-                .background(Color(0xE0080C0A))
+                .background(Color(0xE6080C0A))
                 .clickable(remember { MutableInteractionSource() }, indication = null) { close() },
         )
-        if (folders.size in 1..4) {
-            val width = maxWidth * 0.38f
+        val width = min(maxWidth * 0.66f, maxHeight * 0.48f)
+        val step = maxWidth * 0.17f
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(folders.map { it.uri }, focus) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { drag[0] = 0f },
+                        onDragEnd = { if (abs(drag[0]) > 48.dp.toPx()) turn(if (drag[0] < 0) 1 else -1) },
+                    ) { change, amount ->
+                        change.consume()
+                        drag[0] += amount
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             folders.forEachIndexed { i, f ->
-                val side = i - (folders.size - 1) / 2f
+                // jarak dari kartu depan: 0, 1, -1, 2, -2, ...
+                var place = (i - focus + n) % n
+                if (place > n / 2) place -= n
                 key(f.uri) {
-                    card(
-                        i,
-                        f,
-                        side * 9f,
-                        Modifier
-                            .align(Alignment.Center)
-                            .offset(x = maxWidth * 0.2f * side, y = 14.dp * (side * side))
-                            .width(width),
+                    FloatingCard(
+                        index = i,
+                        folder = f.uri,
+                        place = place,
+                        step = step,
+                        origin = Offset(from.pivotFractionX * root.width, from.pivotFractionY * root.height),
+                        closing = closing,
+                        chosen = chosen,
+                        modifier = Modifier.zIndex(-abs(place).toFloat() + if (place > 0) 0.1f else 0f).width(width),
+                        onClick = { c ->
+                            if (!closing && chosen == null) {
+                                if (place != 0) {
+                                    front = f.uri
+                                } else {
+                                    chosen = f.uri
+                                    scope.launch {
+                                        delay(220)
+                                        onOpen(f.uri, TransformOrigin(c.x / root.width, c.y / root.height))
+                                    }
+                                }
+                            }
+                        },
+                        onLongClick = { onRemove(f.uri) },
                     )
                 }
             }
-        } else if (folders.size > 4) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth().heightIn(max = maxHeight * 0.7f),
-                contentPadding = PaddingValues(20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                itemsIndexed(folders, key = { _, f -> f.uri }) { i, f -> card(i, f, 0f, Modifier) }
-            }
         }
-        Text(
-            if (folders.isEmpty()) "Kelompok ini masih kosong.\nSeret folder ke sini dari halaman utama."
-            else "Pilih folder · tekan lama untuk mengeluarkan",
-            modifier = Modifier
-                .align(if (folders.isEmpty()) Alignment.Center else Alignment.BottomCenter)
-                .systemBarsPadding()
-                .padding(32.dp)
-                .graphicsLayer { alpha = dim.value },
-            color = Color.White.copy(alpha = 0.75f),
-        )
+        if (folders.isEmpty()) {
+            Text(
+                "Kelompok ini masih kosong.\nSeret folder ke sini dari halaman utama.",
+                modifier = Modifier.align(Alignment.Center).padding(32.dp).graphicsLayer { alpha = dim.value },
+                color = Color.White.copy(alpha = 0.75f),
+            )
+        }
     }
 }
 
@@ -221,7 +226,8 @@ fun GroupOverlay(
 private fun FloatingCard(
     index: Int,
     folder: String,
-    tilt: Float,
+    place: Int,
+    step: Dp,
     origin: Offset,
     closing: Boolean,
     chosen: String?,
@@ -247,35 +253,41 @@ private fun FloatingCard(
         animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
         label = "gelombang",
     )
+    val slot by animateFloatAsState(place.toFloat(), spring(dampingRatio = 0.75f, stiffness = 300f), label = "posisi")
     val pick by animateFloatAsState(if (chosen == folder) 1f else 0f, tween(220), label = "pilih")
     val fade by animateFloatAsState(if (chosen != null && chosen != folder) 0.15f else 1f, tween(180), label = "redup")
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(18.dp)
 
     // posisi diukur di lapisan luar supaya tidak ikut bergerak bersama animasinya
     Box(modifier.onGloballyPositioned { center = it.boundsInRoot().center }) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.75f)
+                .aspectRatio(2f / 3f)
                 .graphicsLayer {
                     val p = fly.value
                     val known = center != Offset.Unspecified
+                    val far = abs(slot)
                     if (known) {
-                        translationX = (origin.x - center.x) * (1f - p)
-                        translationY = (origin.y - center.y) * (1f - p) + sin(wave + index * 1.3f) * 5.dp.toPx() * p
+                        translationX = (origin.x - center.x) * (1f - p) + slot.coerceIn(-2f, 2f) * step.toPx() * p
+                        translationY = (origin.y - center.y) * (1f - p) +
+                            (sin(wave + index * 1.3f) * 5.dp.toPx() + far * 10.dp.toPx()) * p
                     }
-                    rotationZ = tilt * p * (1f - pick)
-                    val scale = 0.45f + 0.55f * p + 0.18f * pick
+                    rotationZ = slot.coerceIn(-2f, 2f) * 7f * p
+                    val scale = (0.4f + 0.6f * p) * (1f - 0.13f * minOf(far, 2f)) + 0.15f * pick
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (known) p.coerceIn(0f, 1f) * fade else 0f
+                    // kartu yang terlalu jauh di belakang disembunyikan
+                    alpha = if (known) p.coerceIn(0f, 1f) * fade * (3f - far).coerceIn(0f, 1f) else 0f
                 }
                 .shadow(18.dp, shape)
                 .clip(shape)
                 .background(Color(0xFF1F2823))
+                .border(1.dp, Color.White.copy(alpha = 0.3f), shape)
                 .combinedClickable(onClick = { onClick(center) }, onLongClick = onLongClick),
         ) {
-            Thumbs.get(folder)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            CoverImage(folder)
+            if (place != 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)))
         }
     }
 }
