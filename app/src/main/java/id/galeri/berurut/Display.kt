@@ -41,7 +41,7 @@ object Display {
     }
 
     /** lebar dibanding tinggi ubin */
-    val ratio: Float get() = if (tall) 2f / 3f else 1f
+    val ratio: Float get() = 2f / 3f
 }
 
 /** Ikon mata; [slashed] menambahkan garis coret. */
@@ -68,7 +68,7 @@ fun GridIcon(columns: Int, color: Color, modifier: Modifier = Modifier.size(22.d
     Canvas(modifier) {
         val gap = size.width * 0.1f
         val w = (size.width - gap * (columns - 1)) / columns
-        val h = if (columns == 2) size.height * 0.85f else w
+        val h = w * 1.5f
         for (i in 0 until columns) {
             drawRect(color, Offset(i * (w + gap), (size.height - h) / 2f), Size(w, h))
         }

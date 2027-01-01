@@ -125,7 +125,7 @@ object Thumbs {
 }
 
 private val TileShape = RoundedCornerShape(12.dp)
-private val TileColor = Color(0xFF1F2823)
+private val TileColor = Color(0xFF27322C)
 
 /** Gambar kecil folder, atau ikon mata dicoret kalau thumbnail disembunyikan. */
 @Composable
@@ -193,14 +193,18 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
             1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
             else -> {
-                // lapisan belakang lebih sempit, jadi hanya menyembul di atas, tidak di pojok kanan
-                fun layer(side: Int, top: Int, bottom: Int) = Modifier
+                // lapisan belakang seukuran yang depan, hanya diputar searah jarum jam dari pojok kanan bawah,
+                // jadi ukuran ubin dan jarak antar folder tidak berubah
+                fun layer(tilt: Float) = Modifier
                     .fillMaxSize()
-                    .padding(start = side.dp, end = side.dp, top = top.dp, bottom = bottom.dp)
-                    .shadow(10.dp, TileShape)
-                if (folders.size > 2) Cover(folders[2].uri, layer(18, 0, 20), 0.6f)
-                Cover(folders[1].uri, layer(9, 9, 10), 0.4f)
-                Cover(folders[0].uri, layer(0, 18, 0))
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(1f, 1f)
+                        rotationZ = tilt
+                    }
+                    .shadow(8.dp, TileShape)
+                if (folders.size > 2) Cover(folders[2].uri, layer(5f), 0.35f)
+                Cover(folders[1].uri, layer(2.5f), 0.15f)
+                Cover(folders[0].uri, layer(0f))
             }
         }
         // selagi memilih folder, tandai kelompok sebagai tujuan
