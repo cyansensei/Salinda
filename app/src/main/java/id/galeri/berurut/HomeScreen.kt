@@ -1,5 +1,9 @@
 package id.galeri.berurut
 
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.core.animateFloatAsState
@@ -231,7 +235,7 @@ private fun FolderTile(folder: String, selecting: Boolean, selected: Boolean, pr
  * Isi 2 atau lebih: kartu bertumpuk dengan jumlah isinya.
  */
 @Composable
-private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Unit) {
+private fun GroupTile(folders: List<Folder>, spread: Float, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
@@ -244,7 +248,7 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                 contentAlignment = Alignment.Center,
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
             1 -> {
-                Cover(null, stackLayer(8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
+                Cover(null, stackLayer(8f * spread).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
                 Cover(folders[0].uri, stackLayer(0f).softShadow(16.dp, 5.dp, (-2).dp, 0.85f))
             }
             else -> {
@@ -258,14 +262,12 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                         transformOrigin = TransformOrigin(1f, 1f)
                         rotationZ = tilt
                     }
-                if (folders.size > 2) Cover(folders[2].uri, layer(8f).softShadow(), 0.45f)
-                Cover(folders[1].uri, layer(if (folders.size > 2) 4f else 8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
+                if (folders.size > 2) Cover(folders[2].uri, layer(8f * spread).softShadow(), 0.45f)
+                Cover(folders[1].uri, layer((if (folders.size > 2) 4f else 8f) * spread).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
                 // bayangan depan jatuh ke arah lapisan belakang, jadi batasnya jelas
                 Cover(folders[0].uri, layer(0f).softShadow(16.dp, 5.dp, -2.dp, 0.85f))
             }
         }
-        // selagi memilih folder, tandai kelompok sebagai tujuan
-        if (target) Box(Modifier.fillMaxSize().border(2.dp, accent, TileShape))
     }
 }
 
@@ -296,6 +298,13 @@ fun HomeScreen(
     val effects = remember { Effects() }
     var held by remember { mutableStateOf<String?>(null) }
     val bumps = remember { mutableStateMapOf<String, Int>() }
+    // napas pelan pada kelompok selagi memilih folder
+    val breath by rememberInfiniteTransition(label = "napas").animateFloat(
+        initialValue = 1f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "skala",
+    )
     val root = LocalView.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -495,16 +504,23 @@ fun HomeScreen(
                             bumps.remove(group)
                         }
                     }
+                    val hovered = hoverKey == key && dragKey?.startsWith("k:") == false
+                    val grow by animateFloatAsState(if (hovered) 1.08f else 1f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "buka")
+                    val spread by animateFloatAsState(if (hovered) 1.6f else 1f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "kembang")
+                    LaunchedEffect(hovered) {
+                        if (hovered) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     Box(
                         Modifier.animateItem().dragged(key).graphicsLayer {
                             val lift = if (held == key) 1.06f else 1f
-                            scaleX = bump.value * lift
-                            scaleY = bump.value * lift
+                            val size = bump.value * lift * grow * (if (selecting) breath else 1f)
+                            scaleX = size
+                            scaleY = size
                         },
                     ) {
                         GroupTile(
                             folders = Library.folders.filter { it.category == group },
-                            target = selecting || (hoverKey == key && dragKey?.startsWith("k:") == false),
+                            spread = spread,
                             onClick = {
                                 if (selecting) {
                                     moveSelected(group)
@@ -522,8 +538,10 @@ fun HomeScreen(
                     spring(dampingRatio = 0.55f, stiffness = 420f),
                     label = "angkat",
                 )
+                val dim by animateFloatAsState(if (selecting && f.uri !in selected) 0.5f else 1f, tween(220), label = "redup")
                 Box(
                     Modifier.animateItem().dragged(f.uri).graphicsLayer {
+                        if (dragKey != f.uri) alpha = dim
                         scaleX = scale
                         scaleY = scale
                     },
@@ -586,14 +604,12 @@ fun HomeScreen(
                 Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF333333)).clickable { selected = emptySet() },
                 contentAlignment = Alignment.Center,
             ) { Text("✕", fontSize = 16.sp) }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("${selected.size} dipilih", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text(
-                    if (Library.categories.isEmpty()) "Buat kelompok lewat tombol +" else "Ketuk kelompok untuk memasukkan",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                )
-            }
+            Text(
+                "${selected.size} dipilih",
+                modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+            )
             Box(
                 Modifier
                     .height(44.dp)
