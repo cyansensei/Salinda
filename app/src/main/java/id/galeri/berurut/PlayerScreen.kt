@@ -1,6 +1,19 @@
 package id.galeri.berurut
 
 import android.app.Activity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.positionChanged
+import kotlin.math.abs
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
@@ -14,7 +27,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -61,12 +72,14 @@ private fun Context.findActivity(): Activity? {
 }
 
 /** Satu gambar yang sedang tampil di layar. */
-private class Frame(val index: Int, val bitmap: ImageBitmap)
+private class Frame(val index: Int, val pic: Pic)
 
 @Composable
 fun PlayerScreen(
     items: List<Item>,
     settings: Settings,
+    start: Int,
+    onIndex: (Int) -> Unit,
     onExit: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -75,7 +88,16 @@ fun PlayerScreen(
     val preloader = remember { Preloader(ctx.applicationContext, maxOf(dm.widthPixels, dm.heightPixels)) }
     DisposableEffect(Unit) { onDispose { preloader.close() } }
 
-    var index by remember { mutableIntStateOf(0) }
+    var index by remember { mutableIntStateOf(start.coerceIn(0, n - 1)) }
+    var forward by remember { mutableStateOf(true) }                 // arah transisi
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var touching by remember { mutableStateOf(false) }
+
+    fun go(step: Int) {
+        forward = step > 0
+        index = (index + step + n) % n
+    }
     var playing by remember { mutableStateOf(true) }
     var controls by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<Frame?>(null) }           // media yang tampil penuh
@@ -118,14 +140,16 @@ fun PlayerScreen(
             incoming = null
         }
 
-        val bitmap = preloader.get(items[index]).await()
-        if (bitmap != null && shown?.index != index) {
-            val next = Frame(index, bitmap)
-            if (shown != null && settings.efek == Efek.PUDAR && settings.transisiMs > 0) {
-                // gambar lama tetap penuh di bawah, gambar baru muncul di atasnya
+        zoom = 1f
+        pan = Offset.Zero
+        onIndex(index)
+        val pic = preloader.get(items[index]).await()
+        if (pic != null && shown?.index != index) {
+            val next = Frame(index, pic)
+            if (shown != null && settings.efek != Efek.TANPA && settings.transisiMs > 0) {
                 fade.snapTo(0f)
                 incoming = next
-                fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
+                fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = if (settings.efek == Efek.PUDAR) LinearEasing else FastOutSlowInEasing))
             }
             shown = next
             incoming = null
@@ -138,36 +162,114 @@ fun PlayerScreen(
         if (n > 1) preloader.get(nextItem)
 
         // dihitung setelah transisi selesai, dan berhenti selagi dijeda
-        val hold = if (bitmap == null) maxOf(settings.jedaMs, 1000L) else settings.jedaMs
+        val hold = if (pic == null) maxOf(settings.jedaMs, 1000L) else settings.jedaMs
         var waited = 0L
         while (waited < hold) {
             delay(50)
-            if (playing && resumed) waited += 50
+            if (playing && resumed && !touching && zoom == 1f) waited += 50
         }
-        while (!playing || !resumed) delay(100)
+        while (!playing || !resumed || touching || zoom > 1f) delay(100)
         delay(30)
-        if (n > 1) index = (index + 1) % n
+        if (n > 1) go(1)
     }
+
+    val accent by animateColorAsState((incoming ?: shown)?.pic?.accent ?: Color.White, tween(500), label = "warna")
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
-                // menu tetap tampil sampai layar diketuk lagi
-                detectTapGestures { controls = !controls }
+            .pointerInput(n) {
+                // ketuk: menu; geser: ganti gambar; dua jari: perbesar
+                awaitEachGesture {
+                    awaitFirstDown()
+                    touching = true
+                    var moved = Offset.Zero
+                    var pinched = false
+                    var dragged = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.any { it.isConsumed }) {
+                                dragged = true
+                                pinched = true
+                            }
+                            val fingers = event.changes.count { it.pressed }
+                            if (fingers == 0) break
+                            val step = event.calculatePan()
+                            if (fingers >= 2) {
+                                pinched = true
+                                zoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
+                            } else {
+                                moved += step
+                                if (moved.getDistance() > viewConfiguration.touchSlop) dragged = true
+                            }
+                            val maxX = size.width * (zoom - 1f) / 2f
+                            val maxY = size.height * (zoom - 1f) / 2f
+                            pan = Offset((pan.x + step.x).coerceIn(-maxX, maxX), (pan.y + step.y).coerceIn(-maxY, maxY))
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                        if (zoom < 1.05f) {
+                            zoom = 1f
+                            pan = Offset.Zero
+                        }
+                        if (!pinched && !dragged) {
+                            controls = !controls
+                        } else if (!pinched && zoom == 1f && abs(moved.x) > size.width * 0.12f && abs(moved.x) > abs(moved.y)) {
+                            go(if (moved.x < 0) 1 else -1)
+                        }
+                    } finally {
+                        touching = false
+                    }
+                }
             },
     ) {
-        listOfNotNull(shown, incoming).forEach { frame ->
-            val isIncoming = frame === incoming
-            Image(
-                bitmap = frame.bitmap,
-                contentDescription = null,
-                contentScale = if (settings.penuh) ContentScale.Crop else ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { this.alpha = if (isIncoming) fade.value else 1f },
-            )
+        val old = shown
+        val next = incoming
+        // balik halaman mundur: halaman baru menutup; maju: halaman lama terbuka di atas
+        val flipBack = settings.efek == Efek.BUKU && !forward
+        val layers = if (settings.efek == Efek.BUKU && forward && next != null) listOfNotNull(next, old)
+        else listOfNotNull(old, next)
+        layers.forEach { frame ->
+            key(frame) {
+                val isNext = frame === next
+                Page(
+                    pic = frame.pic,
+                    penuh = settings.penuh,
+                    blur = settings.blur,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (next == null) return@graphicsLayer
+                            val t = fade.value
+                            val sign = if (forward) 1f else -1f
+                            when (settings.efek) {
+                                Efek.PUDAR -> if (isNext) alpha = t
+                                Efek.GESER -> translationX = sign * size.width * (if (isNext) 1f - t else -t)
+                                Efek.ZOOM -> {
+                                    val sc = if (isNext) (if (forward) 0.8f + 0.2f * t else 1.2f - 0.2f * t) else 1f
+                                    scaleX = sc
+                                    scaleY = sc
+                                    if (isNext) alpha = t
+                                }
+                                Efek.BUKU -> if (isNext == flipBack) {
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    rotationY = -90f * (if (flipBack) 1f - t else t)
+                                    cameraDistance = 24f * density
+                                }
+                                Efek.TANPA -> Unit
+                            }
+                        },
+                    imageModifier = Modifier.graphicsLayer {
+                        if (frame.index == index) {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = pan.x
+                            translationY = pan.y
+                        }
+                    },
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -179,7 +281,7 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xCC000000))
+                    .background(lerp(Color.Black, accent, 0.22f).copy(alpha = 0.85f))
                     .navigationBarsPadding()
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -190,16 +292,16 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    BarButton("Sebelumnya", Modifier.weight(1f)) {
-                        index = (index - 1 + n) % n
+                    BarButton("Sebelumnya", accent, Modifier.weight(1f)) {
+                        go(-1)
                     }
-                    BarButton(if (playing) "Jeda" else "Putar", Modifier.weight(1f)) {
+                    BarButton(if (playing) "Jeda" else "Putar", accent, Modifier.weight(1f)) {
                         playing = !playing
                     }
-                    BarButton("Berikutnya", Modifier.weight(1f)) {
-                        index = (index + 1) % n
+                    BarButton("Berikutnya", accent, Modifier.weight(1f)) {
+                        go(1)
                     }
-                    BarButton("Pengaturan", Modifier.weight(1f)) { onExit() }
+                    BarButton("Pengaturan", accent, Modifier.weight(1f)) { onExit() }
                 }
             }
         }
@@ -207,16 +309,33 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun BarButton(label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun BarButton(label: String, accent: Color, modifier: Modifier, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0x33FFFFFF),
+            containerColor = accent.copy(alpha = 0.25f),
             contentColor = Color.White,
         ),
     ) {
         Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Satu halaman penuh: latar (hitam atau buram) dan gambarnya. */
+@Composable
+private fun Page(pic: Pic, penuh: Boolean, blur: Boolean, modifier: Modifier, imageModifier: Modifier) {
+    Box(modifier.background(Color.Black)) {
+        if (blur && !penuh) {
+            Image(pic.backdrop, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+        }
+        Image(
+            bitmap = pic.image,
+            contentDescription = null,
+            contentScale = if (penuh) ContentScale.Crop else ContentScale.Fit,
+            modifier = imageModifier.fillMaxSize(),
+        )
     }
 }

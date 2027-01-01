@@ -1,6 +1,24 @@
 package id.galeri.berurut
 
 import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -10,8 +28,6 @@ import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -124,17 +140,20 @@ private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderTile(folder: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun FolderTile(folder: String, selected: Boolean, progress: Float, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(TileShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .clickable(onClick = onClick),
     ) {
         Cover(folder, Modifier.fillMaxSize(), if (selected) 0.35f else 0f)
+        if (progress > 0f) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x80000000)))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(accent))
+        }
         if (selected) {
             Box(Modifier.fillMaxSize().border(3.dp, accent, TileShape))
             Box(
@@ -149,15 +168,14 @@ private fun FolderTile(folder: String, selected: Boolean, onClick: () -> Unit, o
  * Kelompok tanpa nama. Kosong: bingkai dengan tanda tambah. Isi 1: tampil seperti folder biasa.
  * Isi 2 atau lebih: kartu bertumpuk dengan jumlah isinya.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
             .aspectRatio(1f)
             .clip(TileShape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .clickable(onClick = onClick),
     ) {
         when (folders.size) {
             0 -> Box(
@@ -199,13 +217,25 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
  * lalu ketuk sebuah kelompok untuk memasukkan folder yang dipilih.
  */
 @Composable
-fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String) -> Unit) {
+fun HomeScreen(
+    category: String?,
+    onCategory: (String?) -> Unit,
+    onOpen: (String) -> Unit,
+    onOrigin: (TransformOrigin) -> Unit,
+) {
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var selected by remember(category) { mutableStateOf(emptySet<String>()) }
     var removingGroup by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
+    val gridState = rememberLazyGridState()
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragBy by remember { mutableStateOf(Offset.Zero) }
+    var hoverKey by remember { mutableStateOf<String?>(null) }
+    // posisi tengah tiap ubin di layar, untuk titik asal animasi buka
+    val centers = remember { HashMap<String, TransformOrigin>() }
+    val root = LocalView.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -226,6 +256,49 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
         for (uri in selected) Library.move(ctx, uri, group)
         selected = emptySet()
     }
+
+    fun itemAt(p: Offset): String? = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
+        p.x >= it.offset.x && p.x < it.offset.x + it.size.width &&
+            p.y >= it.offset.y && p.y < it.offset.y + it.size.height
+    }?.key as? String
+
+    /** Tekan lama tanpa digeser. */
+    fun hold(key: String) {
+        if (!key.startsWith("k:")) toggle(key)
+        else if (selected.isEmpty()) removingGroup = key.removePrefix("k:")
+    }
+
+    /** Seret dilepas di atas ubin lain. */
+    fun drop(key: String, target: String) {
+        val group = key.startsWith("k:")
+        val onGroup = target.startsWith("k:")
+        when {
+            group && onGroup -> Library.reorderGroup(ctx, key.removePrefix("k:"), target.removePrefix("k:"))
+            !group && onGroup -> {
+                Library.move(ctx, key, target.removePrefix("k:"))
+                selected = selected - key
+            }
+            !group && !onGroup -> Library.reorder(ctx, key, target)
+        }
+    }
+
+    fun Modifier.dragged(key: String): Modifier = this
+        .zIndex(if (dragKey == key) 1f else 0f)
+        .graphicsLayer {
+            if (dragKey == key) {
+                translationX = dragBy.x
+                translationY = dragBy.y
+                scaleX = 1.08f
+                scaleY = 1.08f
+                alpha = 0.9f
+            }
+        }
+        .onGloballyPositioned {
+            val c = it.boundsInRoot().center
+            if (root.width > 0 && root.height > 0) {
+                centers[key] = TransformOrigin(c.x / root.width, c.y / root.height)
+            }
+        }
 
     BackHandler(enabled = selecting || category != null) {
         if (selecting) selected = emptySet() else onCategory(null)
@@ -266,41 +339,120 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
             }
             if (category != null && shown.isEmpty()) {
                 Text(
-                    "Kelompok ini masih kosong. Kembali, tekan lama folder, lalu ketuk kelompok ini.",
+                    "Kelompok ini masih kosong. Kembali, seret folder ke kelompok ini.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         LazyVerticalGrid(
+            state = gridState,
+            modifier = Modifier.fillMaxSize().pointerInput(category) {
+                // tekan lama lalu seret; dibaca lebih dulu dari ubin dan gulir
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val key = itemAt(down.position) ?: return@awaitEachGesture
+                    val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            ) break
+                        }
+                        true
+                    }
+                    if (cancelled != null) return@awaitEachGesture
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    dragKey = key
+                    dragBy = Offset.Zero
+                    var position = down.position
+                    var moved = false
+                    var released = false
+                    var scrolled = 0f
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            event.changes.forEach { it.consume() }
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            position = change.position
+                            if ((position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                            if (moved) {
+                                // gulir otomatis di dekat tepi atas dan bawah
+                                val edge = 72.dp.toPx()
+                                val step = when {
+                                    position.y > size.height - edge -> 18f
+                                    position.y < edge -> -18f
+                                    else -> 0f
+                                }
+                                if (step != 0f) scrolled += gridState.dispatchRawDelta(step)
+                                dragBy = position - down.position + Offset(0f, scrolled)
+                                hoverKey = itemAt(position)?.takeIf { it != key }
+                            }
+                        }
+                        if (released) {
+                            if (!moved) hold(key) else hoverKey?.let { drop(key, it) }
+                        }
+                    } finally {
+                        dragKey = null
+                        hoverKey = null
+                    }
+                }
+            },
             columns = GridCells.Fixed(3),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (category == null) {
                 items(Library.categories, key = { "k:$it" }) { group ->
-                    GroupTile(
-                        folders = Library.folders.filter { it.category == group },
-                        target = selecting,
-                        onClick = { if (selecting) moveSelected(group) else onCategory(group) },
-                        onLongClick = {
-                            if (!selecting) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                removingGroup = group
+                    val key = "k:$group"
+                    Box(Modifier.dragged(key)) {
+                        GroupTile(
+                            folders = Library.folders.filter { it.category == group },
+                            target = selecting || (hoverKey == key && dragKey?.startsWith("k:") == false),
+                            onClick = {
+                                if (selecting) {
+                                    moveSelected(group)
+                                } else {
+                                    centers[key]?.let(onOrigin)
+                                    onCategory(group)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            itemsIndexed(shown, key = { _, f -> f.uri }) { i, f ->
+                // isi kelompok "mekar" satu per satu saat dibuka
+                val bloom = remember { Animatable(if (category != null) 0.5f else 1f) }
+                LaunchedEffect(Unit) {
+                    if (bloom.value < 1f) {
+                        delay(minOf(i, 12) * 35L)
+                        bloom.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 400f))
+                    }
+                }
+                Box(
+                    Modifier.dragged(f.uri).graphicsLayer {
+                        scaleX = bloom.value
+                        scaleY = bloom.value
+                    },
+                ) {
+                    FolderTile(
+                        folder = f.uri,
+                        selected = f.uri in selected,
+                        progress = if (f.last > 0 && f.count > 1) ((f.last + 1f) / f.count).coerceAtMost(1f) else 0f,
+                        onClick = {
+                            if (selecting) {
+                                toggle(f.uri)
+                            } else {
+                                centers[f.uri]?.let(onOrigin)
+                                onOpen(f.uri)
                             }
                         },
                     )
                 }
-            }
-            items(shown, key = { it.uri }) { f ->
-                FolderTile(
-                    folder = f.uri,
-                    selected = f.uri in selected,
-                    onClick = { if (selecting) toggle(f.uri) else onOpen(f.uri) },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        toggle(f.uri)
-                    },
-                )
             }
         }
     }

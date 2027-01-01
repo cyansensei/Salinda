@@ -46,7 +46,8 @@ fun SettingsScreen(
     settings: Settings,
     onBack: () -> Unit,
     onChange: (Settings) -> Unit,
-    onStart: () -> Unit,
+    last: Int,
+    onStart: (from: Int) -> Unit,
 ) {
     val count = items.size
     var jedaText by remember { mutableStateOf(formatSeconds(settings.jedaMs)) }
@@ -85,8 +86,9 @@ fun SettingsScreen(
 
         Column {
             Text("Efek transisi", fontWeight = FontWeight.Medium)
-            RadioRow("Tanpa transisi", settings.efek == Efek.TANPA) { onChange(settings.copy(efek = Efek.TANPA)) }
-            RadioRow("Pudar (tanpa layar gelap)", settings.efek == Efek.PUDAR) { onChange(settings.copy(efek = Efek.PUDAR)) }
+            for (e in Efek.entries) {
+                RadioRow(e.label, settings.efek == e) { onChange(settings.copy(efek = e)) }
+            }
         }
 
         OutlinedTextField(
@@ -109,15 +111,25 @@ fun SettingsScreen(
             RadioRow("Penuh layar (bagian pinggir terpotong)", settings.penuh) { onChange(settings.copy(penuh = true)) }
         }
 
+        Column {
+            Text("Latar pinggir (tampilan utuh)", fontWeight = FontWeight.Medium)
+            RadioRow("Buram mengikuti gambar", settings.blur) { onChange(settings.copy(blur = true)) }
+            RadioRow("Hitam", !settings.blur) { onChange(settings.copy(blur = false)) }
+        }
+
+        val resume = last in 1 until count
         Button(
-            onClick = onStart,
+            onClick = { onStart(if (resume) last else 0) },
             enabled = count > 0 && !loading,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Mulai")
+            Text(if (resume) "Lanjutkan (${last + 1}/$count)" else "Mulai")
+        }
+        if (resume) {
+            TextButton(onClick = { onStart(0) }, modifier = Modifier.fillMaxWidth()) { Text("Mulai dari awal") }
         }
         Text(
-            "Saat tayangan berjalan, ketuk layar di mana saja untuk memunculkan tombol kendali. Ketuk lagi untuk menyembunyikannya.",
+            "Saat tayangan berjalan, ketuk layar untuk memunculkan tombol kendali, geser kiri atau kanan untuk ganti gambar, dan cubit untuk memperbesar.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

@@ -7,7 +7,13 @@ import androidx.documentfile.provider.DocumentFile
 /** Satu gambar di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
 data class Item(val name: String, val uri: Uri, val num: Long?)
 
-enum class Efek { TANPA, PUDAR }
+enum class Efek(val label: String) {
+    TANPA("Tanpa transisi"),
+    PUDAR("Pudar"),
+    GESER("Geser"),
+    ZOOM("Zoom"),
+    BUKU("Balik halaman"),
+}
 
 data class Settings(
     val jedaMs: Long = 3000,
@@ -15,6 +21,8 @@ data class Settings(
     val efek: Efek = Efek.PUDAR,
     /** true = gambar memenuhi layar (dipotong), false = gambar utuh dengan pinggir hitam */
     val penuh: Boolean = false,
+    /** isi pinggir kosong dengan versi buram gambar */
+    val blur: Boolean = true,
 )
 
 class Prefs(ctx: Context) {
@@ -37,6 +45,7 @@ class Prefs(ctx: Context) {
             transisiMs = sp.getLong(key("transisi"), 1000),
             efek = runCatching { Efek.valueOf(sp.getString(key("efek"), "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
             penuh = sp.getBoolean(key("penuh"), false),
+            blur = sp.getBoolean(key("blur"), true),
         )
     }
 
@@ -47,6 +56,7 @@ class Prefs(ctx: Context) {
                 .putLong("transisi$suffix", s.transisiMs)
                 .putString("efek$suffix", s.efek.name)
                 .putBoolean("penuh$suffix", s.penuh)
+                .putBoolean("blur$suffix", s.blur)
         }
         edit.apply()
     }

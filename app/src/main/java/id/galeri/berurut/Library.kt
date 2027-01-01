@@ -12,6 +12,8 @@ data class Folder(
     val count: Int = 0,
     /** penanda kelompok; kosong = di halaman utama */
     val category: String = "",
+    /** posisi gambar yang terakhir dilihat */
+    val last: Int = 0,
 )
 
 /** Daftar folder yang ditambahkan, disimpan di penyimpanan aplikasi. Diubah dari thread utama. */
@@ -40,7 +42,7 @@ object Library {
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
                 folders.add(
-                    Folder(o.getString("uri"), o.getString("name"), o.optInt("count"), o.optString("category")),
+                    Folder(o.getString("uri"), o.getString("name"), o.optInt("count"), o.optString("category"), o.optInt("last")),
                 )
             }
         }
@@ -93,12 +95,29 @@ object Library {
         update(ctx, uri) { it.copy(category = category) }
     }
 
+    /** Pindahkan folder [uri] ke posisi folder [target]. */
+    fun reorder(ctx: Context, uri: String, target: String) {
+        val from = folders.indexOfFirst { it.uri == uri }
+        val to = folders.indexOfFirst { it.uri == target }
+        if (from < 0 || to < 0 || from == to) return
+        folders.add(to, folders.removeAt(from))
+        save(ctx)
+    }
+
+    fun reorderGroup(ctx: Context, group: String, target: String) {
+        val from = categories.indexOf(group)
+        val to = categories.indexOf(target)
+        if (from < 0 || to < 0 || from == to) return
+        categories.add(to, categories.removeAt(from))
+        saveCategories(ctx)
+    }
+
     private fun save(ctx: Context) {
         val a = JSONArray()
         for (f in folders) {
             a.put(
                 JSONObject().put("uri", f.uri).put("name", f.name)
-                    .put("count", f.count).put("category", f.category),
+                    .put("count", f.count).put("category", f.category).put("last", f.last),
             )
         }
         Prefs(ctx).saveLibrary(a.toString())

@@ -73,14 +73,13 @@ object ImageLoader {
 /** Menyiapkan gambar berikutnya di latar belakang agar pergantian tidak tersendat. */
 class Preloader(private val ctx: Context, private val maxSide: Int) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = HashMap<Uri, Deferred<ImageBitmap?>>()
+    private val jobs = HashMap<Uri, Deferred<Pic?>>()
 
     @Synchronized
-    fun get(item: Item): Deferred<ImageBitmap?> =
+    fun get(item: Item): Deferred<Pic?> =
         jobs.getOrPut(item.uri) { scope.async { load(item) } }
 
-    private fun load(item: Item): ImageBitmap? =
-        ImageLoader.decode(ctx, item.uri, maxSide)?.asImageBitmap()
+    private fun load(item: Item): Pic? = ImageLoader.decode(ctx, item.uri, maxSide)?.let { picOf(it) }
 
     /** Buang gambar yang tidak lagi dekat dengan posisi sekarang. */
     @Synchronized

@@ -16,7 +16,7 @@ Kalau build gagal, buka log langkah yang merah dan salin pesan errornya.
 
 - Daftar banyak folder di halaman awal, bisa dikelompokkan per kategori; tiap folder punya pengaturan sendiri
 - Jeda dan durasi transisi, boleh 0 dan boleh desimal (`0,5`)
-- Efek: tanpa transisi, pudar
+- Efek: tanpa transisi, pudar, geser, zoom, balik halaman; latar buram; geser dan cubit saat tayang; lanjut dari terakhir; seret folder untuk mengatur urutan atau mengelompokkan
 - Ketuk layar di mana saja: muncul Sebelumnya, Jeda/Putar, Berikutnya, Pengaturan (tetap tampil sampai diketuk lagi)
 - Layar penuh sungguhan dan layar tetap menyala saat tayangan
 

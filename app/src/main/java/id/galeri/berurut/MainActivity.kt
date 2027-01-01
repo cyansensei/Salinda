@@ -1,6 +1,14 @@
 package id.galeri.berurut
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.TransformOrigin
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -71,13 +79,32 @@ fun GaleriApp() {
 
     var category by remember { mutableStateOf<String?>(null) }
 
-    val folder = selected
-    if (folder == null) {
-        HomeScreen(category = category, onCategory = { category = it }, onOpen = { selected = it })
-    } else {
-        // key: status layar tidak terbawa ke folder lain
-        key(folder) {
-            FolderScreen(folder, prefs, onBack = { selected = null })
+    // titik asal animasi buka: posisi thumbnail yang diketuk
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+
+    AnimatedContent(
+        targetState = selected to category,
+        transitionSpec = {
+            val opening = (initialState.first == null && targetState.first != null) ||
+                (initialState.second == null && targetState.second != null)
+            val enter = fadeIn(tween(260)) +
+                scaleIn(tween(320), initialScale = if (opening) 0.4f else 1.06f, transformOrigin = if (opening) origin else TransformOrigin.Center)
+            enter togetherWith fadeOut(tween(180))
+        },
+        label = "layar",
+    ) { (folder, group) ->
+        if (folder == null) {
+            HomeScreen(
+                category = group,
+                onCategory = { category = it },
+                onOpen = { selected = it },
+                onOrigin = { origin = it },
+            )
+        } else {
+            // key: status layar tidak terbawa ke folder lain
+            key(folder) {
+                FolderScreen(folder, prefs, onBack = { selected = null })
+            }
         }
     }
 }
@@ -89,6 +116,7 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var inPlayer by remember { mutableStateOf(false) }
+    var start by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(folder) {
         items = withContext(Dispatchers.IO) {
@@ -104,6 +132,8 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
         PlayerScreen(
             items = items,
             settings = settings,
+            start = start,
+            onIndex = { i -> Library.update(ctx, folder) { it.copy(last = i) } },
             onExit = { inPlayer = false },
         )
     } else {
@@ -119,7 +149,11 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
                 settings = it
                 prefs.saveSettings(folder, it)
             },
-            onStart = { inPlayer = true },
+            last = Library.folders.firstOrNull { it.uri == folder }?.last ?: 0,
+            onStart = {
+                start = it
+                inPlayer = true
+            },
         )
     }
 }
