@@ -112,19 +112,6 @@ object Library {
         saveCategories(ctx)
     }
 
-    /** Hanya satu folder terakhir yang diingat posisinya; yang lain kembali ke awal. */
-    fun setLast(ctx: Context, uri: String, index: Int) {
-        var changed = false
-        for (i in folders.indices) {
-            val next = if (folders[i].uri == uri) index else 0
-            if (folders[i].last != next) {
-                folders[i] = folders[i].copy(last = next)
-                changed = true
-            }
-        }
-        if (changed) save(ctx)
-    }
-
     private fun save(ctx: Context) {
         val a = JSONArray()
         for (f in folders) {

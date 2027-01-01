@@ -5,8 +5,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.Canvas
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.layout.Spacer
 import kotlin.math.abs
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.min
@@ -49,7 +47,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +76,24 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
+private val RoundSize = 48.dp
+
+/** Tombol bulat dengan tanda tambah tipis berujung halus. */
+@Composable
+private fun PlusButton(turn: Float, onClick: () -> Unit) {
+    Box(
+        Modifier.size(RoundSize).shadow(6.dp, CircleShape).clip(CircleShape).background(ButtonColor).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(18.dp).graphicsLayer { rotationZ = turn }) {
+            val thick = 1.8.dp.toPx()
+            val middle = size.width / 2
+            drawLine(Color.White, Offset(thick / 2, middle), Offset(size.width - thick / 2, middle), thick, StrokeCap.Round)
+            drawLine(Color.White, Offset(middle, thick / 2), Offset(middle, size.height - thick / 2), thick, StrokeCap.Round)
+        }
+    }
+}
+
 /** Tombol + di kanan bawah; diketuk berputar jadi x dan memunculkan pilihan satu per satu. */
 @Composable
 fun SpeedDial(open: Boolean, onToggle: () -> Unit, onFolder: () -> Unit, onGroup: () -> Unit) {
@@ -99,12 +114,7 @@ fun SpeedDial(open: Boolean, onToggle: () -> Unit, onFolder: () -> Unit, onGroup
         ) {
             DialItem(open, 60, "Tambah kategori", onGroup)
             DialItem(open, 0, "Tambah folder", onFolder)
-            FloatingActionButton(
-                onClick = onToggle,
-                shape = CircleShape,
-                containerColor = ButtonColor,
-                contentColor = Color.White,
-            ) { Text("+", fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = turn }) }
+            PlusButton(turn, onToggle)
         }
     }
 }
@@ -116,7 +126,6 @@ private fun DialItem(
     label: String,
     onClick: () -> Unit,
     fromTop: Boolean = false,
-    icon: (@Composable () -> Unit)? = null,
 ) {
     val side = if (fromTop) -1 else 1
     AnimatedVisibility(
@@ -132,10 +141,6 @@ private fun DialItem(
             containerColor = ButtonColor,
             contentColor = Color.White,
         ) {
-            if (icon != null) {
-                icon()
-                Spacer(Modifier.width(10.dp))
-            }
             Text(label)
         }
     }
@@ -151,11 +156,11 @@ private val ButtonColor = Color(0xFF2E2E2E)
 private fun MenuButton(open: Boolean, onClick: () -> Unit) {
     val short by animateFloatAsState(if (open) 1f else 0.63f, spring(dampingRatio = 0.55f, stiffness = 380f), label = "garis")
     Box(
-        Modifier.size(42.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(ButtonColor).clickable(onClick = onClick),
+        Modifier.size(RoundSize).shadow(6.dp, CircleShape).clip(CircleShape).background(ButtonColor).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.width(17.dp).height(10.dp)) {
-            val thick = 2.dp.toPx()
+        Canvas(Modifier.width(18.dp).height(10.dp)) {
+            val thick = 1.8.dp.toPx()
             val top = thick / 2
             val bottom = size.height - thick / 2
             drawLine(Color.White, Offset(thick / 2, top), Offset(size.width - thick / 2, top), thick, StrokeCap.Round)
@@ -193,7 +198,6 @@ fun OptionsDial(open: Boolean, onToggle: () -> Unit) {
                     onToggle()
                 },
                 fromTop = true,
-                icon = { EyeIcon(!Display.hidden, LocalContentColor.current) },
             )
             DialItem(
                 open,
@@ -204,7 +208,6 @@ fun OptionsDial(open: Boolean, onToggle: () -> Unit) {
                     onToggle()
                 },
                 fromTop = true,
-                icon = { GridIcon(if (Display.tall) 3 else 2, LocalContentColor.current) },
             )
         }
     }

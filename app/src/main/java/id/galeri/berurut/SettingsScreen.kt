@@ -198,7 +198,7 @@ private fun SecondsRow(label: String, ms: Long, onChange: (Long) -> Unit) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        RoundButton("−", 36) { step(-500) }
+        RoundButton("−", 36) { step(-100) }
         BasicTextField(
             value = text,
             onValueChange = { t ->
@@ -212,7 +212,7 @@ private fun SecondsRow(label: String, ms: Long, onChange: (Long) -> Unit) {
             modifier = Modifier.width(48.dp),
         )
         Text("dtk", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-        RoundButton("+", 36) { step(500) }
+        RoundButton("+", 36) { step(100) }
     }
 }
 

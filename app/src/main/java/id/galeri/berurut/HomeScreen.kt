@@ -141,12 +141,10 @@ object Thumbs {
 private val TileShape = RoundedCornerShape(12.dp)
 private val TileColor = Color(0xFF2E2E2E)
 
-/** Gambar kecil folder, atau ikon mata dicoret kalau thumbnail disembunyikan. */
+/** Gambar kecil folder; kosong kalau thumbnail disembunyikan. */
 @Composable
 fun BoxScope.CoverImage(folder: String?) {
-    if (Display.hidden) {
-        if (folder != null) EyeIcon(true, Color.White.copy(alpha = 0.35f), Modifier.align(Alignment.Center).size(32.dp))
-    } else {
+    if (!Display.hidden) {
         folder?.let { Thumbs.get(it) }?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -198,7 +196,7 @@ private fun BoxScope.stackLayer(tilt: Float): Modifier = Modifier
 
 /** Folder tanpa kelompok: tampil seperti tumpukan, tetapi kartu belakangnya kosong. */
 @Composable
-private fun FolderTile(folder: String, selecting: Boolean, selected: Boolean, progress: Float, onClick: () -> Unit) {
+private fun FolderTile(folder: String, selecting: Boolean, selected: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
@@ -208,10 +206,6 @@ private fun FolderTile(folder: String, selecting: Boolean, selected: Boolean, pr
         Cover(null, stackLayer(8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
         Box(stackLayer(0f).softShadow(16.dp, 5.dp, (-2).dp, 0.85f).clip(TileShape)) {
             Cover(folder, Modifier.fillMaxSize(), if (selected) 0.35f else 0f)
-            if (progress > 0f) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x80000000)))
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(accent))
-            }
             if (selecting) {
                 Box(
                     Modifier
@@ -266,18 +260,6 @@ private fun GroupTile(folders: List<Folder>, spread: Float, onClick: () -> Unit)
                 Cover(folders[1].uri, layer((if (folders.size > 2) 4f else 8f) * spread).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
                 // bayangan depan jatuh ke arah lapisan belakang, jadi batasnya jelas
                 Cover(folders[0].uri, layer(0f).softShadow(16.dp, 5.dp, -2.dp, 0.85f))
-            }
-        }
-        folders.firstOrNull { it.last > 0 && it.count > 1 }?.let { f ->
-            Box(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 14.dp).fillMaxWidth(0.62f)) {
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0x80000000)))
-                Box(
-                    Modifier
-                        .fillMaxWidth(((f.last + 1f) / f.count).coerceAtMost(1f))
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEDEDED)),
-                )
             }
         }
     }
@@ -562,7 +544,6 @@ fun HomeScreen(
                         folder = f.uri,
                         selecting = selecting,
                         selected = f.uri in selected,
-                        progress = if (f.last > 0 && f.count > 1) ((f.last + 1f) / f.count).coerceAtMost(1f) else 0f,
                         onClick = {
                             if (selecting) {
                                 toggle(f.uri)

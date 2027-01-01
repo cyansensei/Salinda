@@ -292,7 +292,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xD9000000)))
                     .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 8.dp, top = 36.dp, bottom = 10.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 36.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -305,7 +305,6 @@ fun PlayerScreen(
                         playing = !playing
                     }
                     ControlButton(PlayerIcon.NEXT, Modifier.weight(1f).height(48.dp)) { go(1) }
-                    ControlButton(PlayerIcon.SETTINGS, Modifier.size(40.dp), bare = true) { onExit() }
                 }
                 Text("${index + 1} / $n", color = Color(0xFFCFCFCF), fontSize = 12.sp)
             }
@@ -313,19 +312,17 @@ fun PlayerScreen(
     }
 }
 
-private enum class PlayerIcon { PREVIOUS, PLAY, PAUSE, NEXT, SETTINGS }
+private enum class PlayerIcon { PREVIOUS, PLAY, PAUSE, NEXT }
 
 @Composable
 private fun ControlButton(
     icon: PlayerIcon,
     modifier: Modifier,
     primary: Boolean = false,
-    bare: Boolean = false,
     onClick: () -> Unit,
 ) {
     val back = when {
         primary -> Color(0xFFF0F0F0)
-        bare -> Color.Transparent
         else -> Color(0xB32E2E2E)
     }
     val ink = if (primary) Color(0xFF111111) else Color(0xFFF0F0F0)
@@ -356,14 +353,6 @@ private fun ControlButton(
                 PlayerIcon.PREVIOUS -> {
                     drawPath(triangle(w * 0.82f, w * 0.32f), ink)
                     bar(w * 0.16f, w * 0.12f)
-                }
-                // dua penggeser
-                PlayerIcon.SETTINGS -> {
-                    val thick = w * 0.09f
-                    for ((y, knob) in listOf(0.32f to 0.68f, 0.68f to 0.32f)) {
-                        drawLine(ink, Offset(w * 0.08f, w * y), Offset(w * 0.92f, w * y), thick, StrokeCap.Round)
-                        drawCircle(ink, w * 0.13f, Offset(w * knob, w * y))
-                    }
                 }
             }
         }

@@ -145,7 +145,7 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
             items = items,
             settings = settings,
             start = start,
-            onIndex = { i -> Library.setLast(ctx, folder, i) },
+            onIndex = { i -> Library.update(ctx, folder) { it.copy(last = i) } },
             onExit = { inPlayer = false },
         )
     } else {
