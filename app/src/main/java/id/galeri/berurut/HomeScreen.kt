@@ -193,17 +193,19 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
             1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
             else -> {
-                // lapisan belakang seukuran yang depan, hanya diputar searah jarum jam dari pojok kanan bawah,
-                // jadi ukuran ubin dan jarak antar folder tidak berubah
+                // tumpukan diperkecil supaya lapisan miring muat di dalam ubin sendiri;
+                // lapisan belakang diputar searah jarum jam dari pojok kanan bawah
                 fun layer(tilt: Float) = Modifier
-                    .fillMaxSize()
+                    .align(Alignment.CenterStart)
+                    .fillMaxWidth(0.83f)
+                    .aspectRatio(2f / 3f)
                     .graphicsLayer {
                         transformOrigin = TransformOrigin(1f, 1f)
                         rotationZ = tilt
                     }
                     .shadow(8.dp, TileShape)
-                if (folders.size > 2) Cover(folders[2].uri, layer(4f), 0.35f)
-                Cover(folders[1].uri, layer(2f), 0.15f)
+                if (folders.size > 2) Cover(folders[2].uri, layer(8f), 0.35f)
+                Cover(folders[1].uri, layer(if (folders.size > 2) 4f else 8f), 0.15f)
                 Cover(folders[0].uri, layer(0f))
             }
         }
@@ -313,7 +315,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (selecting) {
@@ -387,8 +389,8 @@ fun HomeScreen(
                 }
             },
             columns = GridCells.Fixed(if (Display.tall) 2 else 3),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(15.dp),
+            verticalArrangement = Arrangement.spacedBy(15.dp),
         ) {
                 items(Library.categories, key = { "k:$it" }) { group ->
                     val key = "k:$group"

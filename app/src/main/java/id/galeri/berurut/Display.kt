@@ -26,13 +26,13 @@ object Display {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("galeri", Context.MODE_PRIVATE)
 
     fun load(ctx: Context) {
-        hidden = prefs(ctx).getBoolean("sembunyi", false)
+        // setiap aplikasi dibuka, thumbnail mulai dalam keadaan tersembunyi
+        hidden = true
         tall = prefs(ctx).getBoolean("gridTinggi", false)
     }
 
     fun toggleHidden(ctx: Context) {
         hidden = !hidden
-        prefs(ctx).edit().putBoolean("sembunyi", hidden).apply()
     }
 
     fun toggleTall(ctx: Context) {
