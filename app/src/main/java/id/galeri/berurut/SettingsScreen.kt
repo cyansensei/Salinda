@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,12 +39,13 @@ private fun formatSeconds(ms: Long): String =
 
 @Composable
 fun SettingsScreen(
-    folderName: String?,
+    folder: String,
+    folderName: String,
     items: List<Item>,
     loading: Boolean,
     error: String?,
     settings: Settings,
-    onPickFolder: () -> Unit,
+    onBack: () -> Unit,
     onChange: (Settings) -> Unit,
     onStart: () -> Unit,
 ) {
@@ -59,20 +61,13 @@ fun SettingsScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Galeri Berurut", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Gambar, GIF, WebP, dan video tampil bergantian sesuai nomor di nama file, misalnya 1-pantai.jpg, 2-gunung.jpg, 10-kota.jpg.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
+        TextButton(onClick = onBack) { Text("‹ Daftar folder") }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onPickFolder, enabled = !AiJob.running, modifier = Modifier.fillMaxWidth()) {
-                Text(if (folderName == null) "Pilih folder" else "Ganti folder")
-            }
+            Text(folderName, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             when {
                 loading -> Text("Membaca folder…")
                 error != null -> Text(error, color = MaterialTheme.colorScheme.error)
-                folderName != null -> Text("$folderName  ·  $count file")
+                else -> Text("$count file")
             }
         }
 
@@ -96,7 +91,7 @@ fun SettingsScreen(
             RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
             RadioRow("AI (percobaan, untuk ilustrasi/anime)", settings.efek == Efek.AI) { onChange(settings.copy(efek = Efek.AI)) }
             if (settings.efek == Efek.AI) {
-                AiPanel(items, settings, loading)
+                AiPanel(folder, items, settings, loading)
             }
         }
 

@@ -79,6 +79,7 @@ private val Smooth = Easing { f -> f * f * (3f - 2f * f) }
 
 @Composable
 fun PlayerScreen(
+    folder: String,
     items: List<Item>,
     settings: Settings,
     onExit: () -> Unit,
@@ -133,7 +134,7 @@ fun PlayerScreen(
 
     // ukuran layar yang sama dipakai saat memproses, supaya hasilnya cocok
     val aiCache = remember(viewSize) {
-        if (settings.efek == Efek.AI) aiCacheForScreen(ctx, settings) else null
+        if (settings.efek == Efek.AI && settings.transisiMs > 0) aiCacheForScreen(ctx, folder, settings.penuh) else null
     }
     // frame AI untuk perpindahan berikutnya, dimuat lebih awal
     val aiNext = remember { HashMap<String, List<ImageBitmap>>() }
@@ -308,8 +309,12 @@ fun PlayerScreen(
         val ai = aiFrames
         if (ai != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val i = (fade.value * (ai.size - 1)).toInt().coerceIn(0, ai.size - 1)
-                drawImage(ai[i], dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                // leburkan dua frame bersebelahan supaya durasi panjang tetap halus
+                val pos = (fade.value * (ai.size - 1)).coerceIn(0f, (ai.size - 1).toFloat())
+                val i = pos.toInt()
+                val dst = IntSize(size.width.toInt(), size.height.toInt())
+                drawImage(ai[i], dstSize = dst)
+                if (i + 1 < ai.size) drawImage(ai[i + 1], dstSize = dst, alpha = pos - i)
             }
         } else if (m != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {

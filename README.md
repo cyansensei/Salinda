@@ -14,7 +14,8 @@ Kalau build gagal, buka log langkah yang merah dan salin pesan errornya.
 
 ## Isi
 
-- Pilih folder (disimpan, jadi folder terakhir terbuka sendiri)
+- Daftar banyak folder di halaman awal, dengan status proses; tiap folder punya pengaturan sendiri
+- Proses beberapa folder lewat antrean; hasil tersimpan, durasi transisi dan jeda bisa diubah tanpa proses ulang
 - Transisi AI (percobaan): semua folder diproses dulu lewat tombol di pengaturan (bisa dijeda dan dilanjutkan), lalu tayangan hanya memutar hasilnya. Frame perantara dibuat model RIFE v4.6 memakai [rife-ncnn-vulkan](https://github.com/nihui/rife-ncnn-vulkan) (lisensi MIT) dan [ncnn](https://github.com/Tencent/ncnn). Hanya arm64
 - Video (mp4, m4v, webm, mkv, 3gp, mov) diputar sampai habis; suara bisa dimatikan
 - GIF dan WebP animasi bergerak di Android 9 ke atas (di Android 8 tampil diam)

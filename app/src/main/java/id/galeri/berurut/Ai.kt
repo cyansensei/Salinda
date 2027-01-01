@@ -53,28 +53,36 @@ object Rife {
 }
 
 /**
- * Frame perantara disimpan di cache, jadi tiap pasangan gambar cukup dihitung sekali.
+ * Frame perantara disimpan di penyimpanan aplikasi per folder, jadi tiap pasangan gambar cukup dihitung sekali.
+ * Jumlah frame tetap, sehingga durasi transisi dan jeda bebas diubah tanpa proses ulang.
  * Semua frame berukuran sama dengan bentuk layar (gambar diletakkan utuh atau terpotong).
  */
 class AiCache(
     private val ctx: Context,
+    folder: String,
     viewW: Int,
     viewH: Int,
     private val crop: Boolean,
-    transisiMs: Long,
 ) {
-    private val root = File(ctx.noBackupFilesDir, "ai")
+    private val base = root(ctx)
+    private val own = folderDir(ctx, folder)
     private val scale = min(1f, LONG_SIDE.toFloat() / max(viewW, viewH))
     val width = max(2, (viewW * scale).roundToInt())
     val height = max(2, (viewH * scale).roundToInt())
-    /** jumlah frame perantara, kira-kira 24 per detik */
-    private val count = (transisiMs * 24 / 1000 - 1).toInt().coerceIn(3, 47)
+    /** jumlah frame perantara; 23 = 24 langkah, sama dengan hasil lama berdurasi 1 detik */
+    private val count = 23
 
     private fun dir(a: Uri, b: Uri): File {
         val key = "$a|${stamp(a)}|$b|${stamp(b)}|$width|$height|$crop|$count"
-        val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        return File(root, hash)
+        val hash = sha1(key)
+        val target = File(own, hash)
+        // hasil versi 1.3 belum dikelompokkan per folder: pindahkan supaya tetap terpakai
+        val old = File(base, hash)
+        if (!target.exists() && old.exists()) {
+            own.mkdirs()
+            old.renameTo(target)
+        }
+        return target
     }
 
     /** Ukuran dan waktu ubah, supaya file yang diganti dihitung ulang. */
@@ -84,7 +92,14 @@ class AiCache(
         }
     }.getOrNull().orEmpty()
 
-    fun has(a: Uri, b: Uri): Boolean = File(dir(a, b), "done").exists()
+    /** Sudah beres: frame tersimpan, atau pasangan ini memang dilewati (animasi). */
+    fun has(a: Uri, b: Uri): Boolean = dir(a, b).let { File(it, "done").exists() || File(it, "skip").exists() }
+
+    fun markSkipped(a: Uri, b: Uri) {
+        val d = dir(a, b)
+        d.mkdirs()
+        File(d, "skip").createNewFile()
+    }
 
     /**
      * Frame lengkap dari gambar awal sampai akhir, atau null kalau belum dihitung.
@@ -172,7 +187,14 @@ class AiCache(
         f.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 100, it)) { "gagal menyimpan" } }
     }
 
-    private companion object {
-        const val LONG_SIDE = 1280
+    companion object {
+        private const val LONG_SIDE = 1280
+
+        fun root(ctx: Context) = File(ctx.noBackupFilesDir, "ai")
+
+        fun folderDir(ctx: Context, folder: String) = File(root(ctx), sha1(folder))
+
+        private fun sha1(text: String) = MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
     }
 }

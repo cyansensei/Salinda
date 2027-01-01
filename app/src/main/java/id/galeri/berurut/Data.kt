@@ -21,28 +21,37 @@ data class Settings(
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("galeri", Context.MODE_PRIVATE)
 
-    fun folder(): Uri? = sp.getString("folder", null)?.let { Uri.parse(it) }
+    /** Daftar folder dalam JSON. Versi lama hanya menyimpan satu folder di kunci "folder". */
+    fun library(): String? = sp.getString("library", null)
 
-    fun saveFolder(u: Uri) {
-        sp.edit().putString("folder", u.toString()).apply()
+    fun saveLibrary(json: String) {
+        sp.edit().putString("library", json).apply()
     }
 
-    fun settings(): Settings = Settings(
-        jedaMs = sp.getLong("jeda", 3000),
-        transisiMs = sp.getLong("transisi", 1000),
-        efek = runCatching { Efek.valueOf(sp.getString("efek", "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
-        penuh = sp.getBoolean("penuh", false),
-        suara = sp.getBoolean("suara", true),
-    )
+    fun oldFolder(): String? = sp.getString("folder", null)
 
-    fun saveSettings(s: Settings) {
-        sp.edit()
-            .putLong("jeda", s.jedaMs)
-            .putLong("transisi", s.transisiMs)
-            .putString("efek", s.efek.name)
-            .putBoolean("penuh", s.penuh)
-            .putBoolean("suara", s.suara)
-            .apply()
+    /** Pengaturan per folder; yang belum punya memakai pengaturan terakhir. */
+    fun settings(folder: String): Settings {
+        fun key(k: String) = "$k@$folder".let { if (sp.contains(it)) it else k }
+        return Settings(
+            jedaMs = sp.getLong(key("jeda"), 3000),
+            transisiMs = sp.getLong(key("transisi"), 1000),
+            efek = runCatching { Efek.valueOf(sp.getString(key("efek"), "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
+            penuh = sp.getBoolean(key("penuh"), false),
+            suara = sp.getBoolean(key("suara"), true),
+        )
+    }
+
+    fun saveSettings(folder: String, s: Settings) {
+        val edit = sp.edit()
+        for (suffix in listOf("", "@$folder")) {
+            edit.putLong("jeda$suffix", s.jedaMs)
+                .putLong("transisi$suffix", s.transisiMs)
+                .putString("efek$suffix", s.efek.name)
+                .putBoolean("penuh$suffix", s.penuh)
+                .putBoolean("suara$suffix", s.suara)
+        }
+        edit.apply()
     }
 }
 

@@ -13,8 +13,8 @@ android {
         applicationId = "id.galeri.berurut"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3-ai"
+        versionCode = 5
+        versionName = "1.4-ai"
 
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
