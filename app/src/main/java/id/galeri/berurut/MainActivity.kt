@@ -46,13 +46,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF3FC79C),
-                    onPrimary = Color(0xFF0B1A14),
-                    background = Color(0xFF101512),
-                    surface = Color(0xFF101512),
+                    primary = Color(0xFFEDEDED),
+                    onPrimary = Color(0xFF101010),
+                    primaryContainer = Color(0xFF2E2E2E),
+                    onPrimaryContainer = Color(0xFFF2F2F2),
+                    secondaryContainer = Color(0xFF2E2E2E),
+                    onSecondaryContainer = Color(0xFFF2F2F2),
+                    background = Color(0xFF0B0B0B),
+                    surface = Color(0xFF0B0B0B),
+                    surfaceVariant = Color(0xFF242424),
+                    onSurfaceVariant = Color(0xFFB5B5B5),
+                    surfaceContainerLow = Color(0xFF151515),
+                    surfaceContainer = Color(0xFF1A1A1A),
+                    surfaceContainerHigh = Color(0xFF1F1F1F),
+                    surfaceContainerHighest = Color(0xFF292929),
+                    outline = Color(0xFF555555),
                 ),
             ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF101512)) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0B0B)) {
                     GaleriApp()
                 }
             }

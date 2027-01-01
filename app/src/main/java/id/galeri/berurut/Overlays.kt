@@ -1,5 +1,10 @@
 package id.galeri.berurut
 
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.layout.Spacer
 import kotlin.math.abs
@@ -96,8 +101,9 @@ fun SpeedDial(open: Boolean, onToggle: () -> Unit, onFolder: () -> Unit, onGroup
             DialItem(open, 0, "Tambah folder", onFolder)
             FloatingActionButton(
                 onClick = onToggle,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = CircleShape,
+                containerColor = ButtonColor,
+                contentColor = Color.White,
             ) { Text("+", fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = turn }) }
         }
     }
@@ -120,7 +126,12 @@ private fun DialItem(
             scaleIn(tween(220, delayMs), initialScale = 0.6f),
         exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it * side } + scaleOut(tween(160), targetScale = 0.6f),
     ) {
-        ExtendedFloatingActionButton(onClick = onClick) {
+        ExtendedFloatingActionButton(
+            onClick = onClick,
+            shape = CircleShape,
+            containerColor = ButtonColor,
+            contentColor = Color.White,
+        ) {
             if (icon != null) {
                 icon()
                 Spacer(Modifier.width(10.dp))
@@ -133,11 +144,31 @@ private fun DialItem(
 /** Kartu yang terakhir di depan, supaya tidak balik ke awal setelah membuka folder. */
 private var lastFront = ""
 
-/** Tombol titik tiga di kanan atas, model dan animasinya sama dengan tombol +. */
+private val ButtonColor = Color(0xFF2E2E2E)
+
+/** Lingkaran kecil dengan dua garis rata kanan; saat dibuka garis bawah memanjang. */
+@Composable
+private fun MenuButton(open: Boolean, onClick: () -> Unit) {
+    val short by animateFloatAsState(if (open) 1f else 0.63f, spring(dampingRatio = 0.55f, stiffness = 380f), label = "garis")
+    Box(
+        Modifier.size(42.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(ButtonColor).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.width(17.dp).height(10.dp)) {
+            val thick = 2.dp.toPx()
+            val top = thick / 2
+            val bottom = size.height - thick / 2
+            drawLine(Color.White, Offset(thick / 2, top), Offset(size.width - thick / 2, top), thick, StrokeCap.Round)
+            val start = size.width - size.width * short + thick / 2
+            drawLine(Color.White, Offset(start, bottom), Offset(size.width - thick / 2, bottom), thick, StrokeCap.Round)
+        }
+    }
+}
+
+/** Tombol menu di kanan atas, model dan animasinya sama dengan tombol +. */
 @Composable
 fun OptionsDial(open: Boolean, onToggle: () -> Unit) {
     val ctx = LocalContext.current
-    val turn by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.55f, stiffness = 380f), label = "titik")
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
             Box(
@@ -152,11 +183,7 @@ fun OptionsDial(open: Boolean, onToggle: () -> Unit) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FloatingActionButton(
-                onClick = onToggle,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) { Text("⋮", fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = turn }) }
+            MenuButton(open, onToggle)
             DialItem(
                 open,
                 0,
@@ -228,7 +255,7 @@ fun GroupOverlay(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = dim.value }
-                .background(Color(0xE6080C0A))
+                .background(Color(0xE6000000))
                 .clickable(remember { MutableInteractionSource() }, indication = null) { close() },
         )
         val width = min(maxWidth * 0.52f, maxHeight * 0.38f)
@@ -351,7 +378,7 @@ private fun FloatingCard(
                 }
                 .shadow(18.dp, shape)
                 .clip(shape)
-                .background(Color(0xFF1F2823))
+                .background(Color(0xFF262626))
                 .combinedClickable(onClick = { onClick(center) }, onLongClick = onLongClick),
         ) {
             CoverImage(folder)
