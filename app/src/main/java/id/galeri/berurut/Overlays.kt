@@ -378,7 +378,7 @@ private fun FloatingCard(
                 }
                 .shadow(18.dp, shape)
                 .clip(shape)
-                .background(Color(0xFF262626))
+                .background(Color(0xFF2E2E2E))
                 .combinedClickable(onClick = { onClick(center) }, onLongClick = onLongClick),
         ) {
             CoverImage(folder)

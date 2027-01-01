@@ -128,7 +128,7 @@ object Thumbs {
 }
 
 private val TileShape = RoundedCornerShape(12.dp)
-private val TileColor = Color(0xFF262626)
+private val TileColor = Color(0xFF2E2E2E)
 
 /** Gambar kecil folder, atau ikon mata dicoret kalau thumbnail disembunyikan. */
 @Composable
@@ -145,7 +145,7 @@ fun BoxScope.CoverImage(folder: String?) {
 /** Bayangan lembut yang digambar sendiri, karena bayangan bawaan hampir tidak terlihat di latar gelap. */
 private fun Modifier.softShadow(blur: Dp = 10.dp, dx: Dp = 0.dp, dy: Dp = 4.dp, alpha: Float = 0.65f): Modifier = drawBehind {
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    paint.color = android.graphics.Color.argb(255, 11, 11, 11)
+    paint.color = android.graphics.Color.argb(255, 26, 26, 26)
     paint.setShadowLayer(blur.toPx(), dx.toPx(), dy.toPx(), android.graphics.Color.argb((alpha * 255).toInt(), 0, 0, 0))
     val r = 12.dp.toPx()
     drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }

@@ -52,18 +52,18 @@ class MainActivity : ComponentActivity() {
                     onPrimaryContainer = Color(0xFFF2F2F2),
                     secondaryContainer = Color(0xFF2E2E2E),
                     onSecondaryContainer = Color(0xFFF2F2F2),
-                    background = Color(0xFF0B0B0B),
-                    surface = Color(0xFF0B0B0B),
+                    background = Color(0xFF1A1A1A),
+                    surface = Color(0xFF1A1A1A),
                     surfaceVariant = Color(0xFF242424),
                     onSurfaceVariant = Color(0xFFB5B5B5),
-                    surfaceContainerLow = Color(0xFF151515),
-                    surfaceContainer = Color(0xFF1A1A1A),
-                    surfaceContainerHigh = Color(0xFF1F1F1F),
+                    surfaceContainerLow = Color(0xFF222222),
+                    surfaceContainer = Color(0xFF262626),
+                    surfaceContainerHigh = Color(0xFF262626),
                     surfaceContainerHighest = Color(0xFF292929),
                     outline = Color(0xFF555555),
                 ),
             ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0B0B)) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF1A1A1A)) {
                     GaleriApp()
                 }
             }
