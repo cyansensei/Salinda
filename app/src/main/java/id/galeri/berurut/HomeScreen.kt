@@ -3,12 +3,23 @@ package id.galeri.berurut
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import java.io.File
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
@@ -24,11 +35,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,22 +61,59 @@ import kotlinx.coroutines.withContext
 fun folderName(ctx: Context, uri: String): String =
     runCatching { DocumentFile.fromTreeUri(ctx, Uri.parse(uri))?.name }.getOrNull() ?: "Folder"
 
-/** Thumbnail yang sudah dibuat, supaya langsung tampil saat kembali ke daftar. */
-private val thumbs = HashMap<String, ImageBitmap>()
+/** Gambar kecil file pertama, disimpan di penyimpanan aplikasi supaya folder tidak dibaca ulang. */
+object Thumbs {
+    private val cache = mutableStateMapOf<String, ImageBitmap>()
 
-/** Gambar kecil dari file urutan pertama di folder (video: bingkai awalnya). */
-private fun loadThumb(ctx: Context, folder: String): ImageBitmap? = runCatching {
-    val first = listImages(ctx, Uri.parse(folder)).firstOrNull() ?: return@runCatching null
-    val bitmap = if (first.video) videoThumb(ctx, first.uri) else ImageLoader.decode(ctx, first.uri, 320)
-    bitmap?.asImageBitmap()
-}.getOrNull()
+    private fun file(ctx: Context, folder: String): File {
+        val hash = java.security.MessageDigest.getInstance("MD5")
+            .digest(folder.toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(File(ctx.filesDir, "thumbs").apply { mkdirs() }, "$hash.jpg")
+    }
+
+    fun get(folder: String): ImageBitmap? = cache[folder]
+
+    /** Ambil dari simpanan; folder hanya dibaca kalau thumbnail belum ada. */
+    suspend fun load(ctx: Context, folder: String) {
+        if (folder in cache) return
+        val saved = withContext(Dispatchers.IO) {
+            val f = file(ctx, folder)
+            if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null
+        }
+        if (saved != null) {
+            cache[folder] = saved
+            return
+        }
+        val first = withContext(Dispatchers.IO) {
+            runCatching { listImages(ctx, Uri.parse(folder)).firstOrNull() }.getOrNull()
+        }
+        if (first != null) save(ctx, folder, first)
+    }
+
+    suspend fun save(ctx: Context, folder: String, first: Item) {
+        val image = withContext(Dispatchers.IO) {
+            runCatching {
+                val bitmap = if (first.video) videoThumb(ctx, first.uri) else ImageLoader.decode(ctx, first.uri, 480)
+                bitmap?.also { b ->
+                    file(ctx, folder).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                }?.asImageBitmap()
+            }.getOrNull()
+        }
+        if (image != null) cache[folder] = image
+    }
+
+    fun delete(ctx: Context, folder: String) {
+        cache.remove(folder)
+        file(ctx, folder).delete()
+    }
+}
 
 private fun videoThumb(ctx: Context, uri: Uri): Bitmap? {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(ctx, uri)
         r.getFrameAtTime(0)?.let {
-            val s = minOf(1f, 320f / maxOf(it.width, it.height))
+            val s = minOf(1f, 480f / maxOf(it.width, it.height))
             Bitmap.createScaledBitmap(it, maxOf(1, (it.width * s).toInt()), maxOf(1, (it.height * s).toInt()), true)
         }
     } finally {
@@ -76,103 +121,165 @@ private fun videoThumb(ctx: Context, uri: Uri): Bitmap? {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderThumb(folder: String) {
+private fun Tile(thumbOf: String?, label: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
-    var thumb by remember(folder) { mutableStateOf(thumbs[folder]) }
-    LaunchedEffect(folder) {
-        val fresh = withContext(Dispatchers.IO) { loadThumb(ctx, folder) }
-        if (fresh != null) thumbs[folder] = fresh else thumbs.remove(folder)
-        thumb = fresh
-    }
+    LaunchedEffect(thumbOf) { thumbOf?.let { Thumbs.load(ctx, it) } }
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .aspectRatio(1f)
             .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surface),
+            .background(Color(0xFF1F2823))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        thumbOf?.let { Thumbs.get(it) }?.let {
+            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (label != null) {
+            Text(
+                label,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Color(0xB0000000))
+                    .padding(6.dp),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (thumbOf != null && label == null && AiJob.current == thumbOf && AiJob.total > 0) {
+            LinearProgressIndicator(
+                progress = { AiJob.done.toFloat() / AiJob.total },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            )
+        }
     }
 }
 
-/** Halaman awal: tambah folder dan daftar folder beserta status prosesnya. */
+/** Halaman awal: grid thumbnail. Kategori tampil seperti folder; tekan lama untuk pilihan lain. */
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit) {
+fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var removing by remember { mutableStateOf<Folder?>(null) }
+    var menu by remember { mutableStateOf<Folder?>(null) }
+    var removingCategory by remember { mutableStateOf<String?>(null) }
+    var newName by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
                 ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            Library.add(ctx, uri.toString(), folderName(ctx, uri.toString()))
+            val key = uri.toString()
+            Library.add(ctx, key, folderName(ctx, key))
+            if (category != null) Library.move(ctx, key, category)
         }
     }
+
+    if (category != null) BackHandler { onCategory(null) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Galeri Berurut", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        Button(onClick = { picker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Tambah folder") }
+        if (category != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onCategory(null) }) { Text("Kembali") }
+                Text(category, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { picker.launch(null) }, modifier = Modifier.weight(1f)) { Text("Tambah folder") }
+            if (category == null) {
+                OutlinedButton(onClick = { newName = "" }, modifier = Modifier.weight(1f)) { Text("Tambah kategori") }
+            }
+        }
+        if (AiJob.message.isNotEmpty()) Text(AiJob.message)
         if (AiJob.running) {
-            Text(AiJob.message)
             OutlinedButton(
                 onClick = { ctx.startService(Intent(ctx, AiService::class.java).setAction(AiService.STOP)) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Jeda semua proses") }
-        } else if (AiJob.message.isNotEmpty()) {
-            Text(AiJob.message)
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(Library.folders, key = { it.uri }) { f ->
-                Card(onClick = { onOpen(f.uri) }, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FolderThumb(f.uri)
-                        Column(modifier = Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(f.name, fontWeight = FontWeight.Medium)
-                            val processing = AiJob.current == f.uri
-                            val status = when {
-                                processing -> "Sedang diproses ${AiJob.done}/${AiJob.total}"
-                                AiJob.isQueued(f.uri) -> "Antre"
-                                f.total > 0 && f.done >= f.total -> "Selesai diproses"
-                                f.done > 0 -> "Diproses ${f.done}/${f.total}"
-                                else -> "Belum diproses"
-                            }
-                            val files = if (f.count > 0) "${f.count} file · " else ""
-                            Text(files + status, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (processing && AiJob.total > 0) {
-                                LinearProgressIndicator(
-                                    progress = { AiJob.done.toFloat() / AiJob.total },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                        TextButton(onClick = { removing = f }) { Text("Hapus") }
-                    }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (category == null) {
+                items(Library.categories, key = { "k:$it" }) { c ->
+                    Tile(
+                        thumbOf = Library.folders.firstOrNull { it.category == c }?.uri,
+                        label = c,
+                        onClick = { onCategory(c) },
+                        onLongClick = { removingCategory = c },
+                    )
                 }
+            }
+            items(Library.folders.filter { it.category == (category ?: "") }, key = { it.uri }) { f ->
+                Tile(thumbOf = f.uri, label = null, onClick = { onOpen(f.uri) }, onLongClick = { menu = f })
             }
         }
     }
 
-    removing?.let { f ->
+    newName?.let { name ->
         AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Hapus ${f.name}?") },
-            text = { Text("Folder dikeluarkan dari daftar dan hasil prosesnya dihapus. File asli tidak disentuh.") },
+            onDismissRequest = { newName = null },
+            title = { Text("Kategori baru") },
+            text = { OutlinedTextField(value = name, onValueChange = { newName = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
-                    removing = null
+                    Library.addCategory(ctx, name.trim())
+                    newName = null
+                }) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { newName = null }) { Text("Batal") } },
+        )
+    }
+
+    removingCategory?.let { c ->
+        AlertDialog(
+            onDismissRequest = { removingCategory = null },
+            title = { Text("Hapus kategori $c?") },
+            text = { Text("Isinya tidak terhapus, hanya kembali ke halaman utama.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Library.removeCategory(ctx, c)
+                    removingCategory = null
+                }) { Text("Hapus") }
+            },
+            dismissButton = { TextButton(onClick = { removingCategory = null }) { Text("Batal") } },
+        )
+    }
+
+    menu?.let { f ->
+        AlertDialog(
+            onDismissRequest = { menu = null },
+            title = { Text("Pindahkan ke") },
+            text = {
+                Column {
+                    for (c in listOf("") + Library.categories) {
+                        if (c != f.category) {
+                            TextButton(onClick = {
+                                Library.move(ctx, f.uri, c)
+                                menu = null
+                            }) { Text(if (c.isEmpty()) "Halaman utama" else c) }
+                        }
+                    }
+                    if (Library.categories.isEmpty()) Text("Belum ada kategori.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    menu = null
                     AiJob.cancel(ctx, f.uri)
                     Library.remove(ctx, f.uri)
+                    Thumbs.delete(ctx, f.uri)
                     runCatching {
                         ctx.contentResolver.releasePersistableUriPermission(
                             Uri.parse(f.uri),
@@ -186,9 +293,9 @@ fun HomeScreen(onOpen: (String) -> Unit) {
                             (if (empty) AiCache.root(ctx) else AiCache.folderDir(ctx, f.uri)).deleteRecursively()
                         }
                     }
-                }) { Text("Hapus") }
+                }) { Text("Hapus dari daftar") }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { menu = null }) { Text("Batal") } },
         )
     }
 }

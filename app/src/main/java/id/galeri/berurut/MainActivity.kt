@@ -58,9 +58,11 @@ fun GaleriApp() {
     remember { Library.load(ctx.applicationContext) }
     var selected by remember { mutableStateOf<String?>(null) }
 
+    var category by remember { mutableStateOf<String?>(null) }
+
     val folder = selected
     if (folder == null) {
-        HomeScreen(onOpen = { selected = it })
+        HomeScreen(category = category, onCategory = { category = it }, onOpen = { selected = it })
     } else {
         // key: status layar tidak terbawa ke folder lain
         key(folder) {
@@ -83,6 +85,8 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
         }
         loading = false
         if (items.isNotEmpty()) Library.update(ctx, folder) { it.copy(count = items.size) }
+        // perbarui thumbnail tersimpan, siapa tahu file pertamanya berganti
+        items.firstOrNull()?.let { Thumbs.save(ctx, folder, it) }
     }
 
     if (inPlayer && items.isNotEmpty()) {
