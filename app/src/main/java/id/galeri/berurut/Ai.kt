@@ -55,35 +55,20 @@ object Rife {
 /**
  * Frame perantara disimpan di penyimpanan aplikasi per folder, jadi tiap pasangan gambar cukup dihitung sekali.
  * Jumlah frame tetap, sehingga durasi transisi dan jeda bebas diubah tanpa proses ulang.
- * Semua frame berukuran sama dengan bentuk layar (gambar diletakkan utuh atau terpotong).
+ * Frame mengikuti bentuk dan resolusi gambar (dibatasi [limit]), bukan layar, jadi
+ * orientasi dan tampilan utuh/penuh bisa diganti tanpa proses ulang.
  */
 class AiCache(
     private val ctx: Context,
     folder: String,
-    viewW: Int,
-    viewH: Int,
-    private val crop: Boolean,
+    private val limit: Int,
 ) {
-    private val base = root(ctx)
     private val own = folderDir(ctx, folder)
-    private val scale = min(1f, LONG_SIDE.toFloat() / max(viewW, viewH))
-    val width = max(2, (viewW * scale).roundToInt())
-    val height = max(2, (viewH * scale).roundToInt())
-    /** jumlah frame perantara; 23 = 24 langkah, sama dengan hasil lama berdurasi 1 detik */
+    /** jumlah frame perantara; 23 = 24 langkah */
     private val count = 23
 
-    private fun dir(a: Uri, b: Uri): File {
-        val key = "$a|${stamp(a)}|$b|${stamp(b)}|$width|$height|$crop|$count"
-        val hash = sha1(key)
-        val target = File(own, hash)
-        // hasil versi 1.3 belum dikelompokkan per folder: pindahkan supaya tetap terpakai
-        val old = File(base, hash)
-        if (!target.exists() && old.exists()) {
-            own.mkdirs()
-            old.renameTo(target)
-        }
-        return target
-    }
+    private fun dir(a: Uri, b: Uri): File =
+        File(own, sha1("$a|${stamp(a)}|$b|${stamp(b)}|$limit|$count"))
 
     /** Ukuran dan waktu ubah, supaya file yang diganti dihitung ulang. */
     private fun stamp(u: Uri): String = runCatching {
@@ -121,14 +106,42 @@ class AiCache(
         if (all.any { it == null }) null else all.filterNotNull()
     }
 
-    /** Hitung semua frame untuk satu pasangan. Bisa dibatalkan di antara frame. */
-    suspend fun build(a: Uri, b: Uri, bitmapA: Bitmap, bitmapB: Bitmap): Boolean {
+    /**
+     * Hitung semua frame untuk satu pasangan. Bisa dibatalkan di antara frame.
+     * Mengembalikan sisi terpanjang yang dipakai, atau null kalau gagal.
+     * Kalau HP tidak kuat di [limit], dicoba satu tingkat di bawahnya.
+     */
+    suspend fun build(a: Uri, b: Uri, bitmapA: Bitmap, bitmapB: Bitmap): Int? {
         val d = dir(a, b)
-        if (File(d, "done").exists()) return true
-        if (!Rife.prepare(ctx)) return false
+        if (File(d, "done").exists()) return limit
+        if (!Rife.prepare(ctx)) return null
         d.mkdirs()
-        val first = place(bitmapA)
-        val last = place(bitmapB)
+        for (side in listOf(limit) + listOf(1920, 1280).filter { it < limit }) {
+            val ok = try {
+                render(d, bitmapA, bitmapB, side)
+            } catch (e: OutOfMemoryError) {
+                false
+            }
+            if (ok) {
+                File(d, "done").createNewFile()
+                return side
+            }
+        }
+        return null
+    }
+
+    private suspend fun render(d: File, bitmapA: Bitmap, bitmapB: Bitmap, side: Int): Boolean {
+        // gambar kecil tidak diperbesar
+        fun fitted(x: Bitmap): Pair<Int, Int> {
+            val s = min(1f, side.toFloat() / max(x.width, x.height))
+            return (x.width * s).roundToInt() to (x.height * s).roundToInt()
+        }
+        val (aw, ah) = fitted(bitmapA)
+        val (bw, bh) = fitted(bitmapB)
+        val width = max(2, max(aw, bw))
+        val height = max(2, max(ah, bh))
+        val first = place(bitmapA, width, height)
+        val last = place(bitmapB, width, height)
         save(first, File(d, "0.jpg"))
         save(last, File(d, "${count + 1}.jpg"))
         val inA = rgb(first)
@@ -151,17 +164,15 @@ class AiCache(
             frame.setPixels(px, 0, width, 0, 0, width, height)
             save(frame, File(d, "$i.jpg"))
         }
-        File(d, "done").createNewFile()
         return true
     }
 
-    private fun place(src: Bitmap): Bitmap {
+    /** Gambar diletakkan utuh di tengah; kalau bentuk kedua gambar sama, tidak ada pinggir hitam. */
+    private fun place(src: Bitmap, width: Int, height: Int): Bitmap {
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawColor(Color.BLACK)
-        val sx = width.toFloat() / src.width
-        val sy = height.toFloat() / src.height
-        val s = if (crop) max(sx, sy) else min(sx, sy)
+        val s = min(width.toFloat() / src.width, height.toFloat() / src.height)
         val w = src.width * s
         val h = src.height * s
         val l = (width - w) / 2f
@@ -171,6 +182,8 @@ class AiCache(
     }
 
     private fun rgb(bmp: Bitmap): ByteBuffer {
+        val width = bmp.width
+        val height = bmp.height
         val px = IntArray(width * height)
         bmp.getPixels(px, 0, width, 0, 0, width, height)
         val buf = ByteBuffer.allocateDirect(px.size * 3)
@@ -188,9 +201,7 @@ class AiCache(
     }
 
     companion object {
-        private const val LONG_SIDE = 1280
-
-        fun root(ctx: Context) = File(ctx.noBackupFilesDir, "ai")
+        fun root(ctx: Context) = File(ctx.noBackupFilesDir, "ai2")
 
         fun folderDir(ctx: Context, folder: String) = File(root(ctx), sha1(folder))
 

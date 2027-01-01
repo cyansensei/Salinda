@@ -11,14 +11,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.DisplayMetrics
-import android.view.Display
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -58,25 +54,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
-/** Ukuran layar penuh pada orientasi saat ini. */
-private fun screenSize(ctx: Context): Pair<Int, Int> {
-    return if (Build.VERSION.SDK_INT >= 30) {
-        val b = ctx.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
-        b.width() to b.height()
-    } else {
-        val m = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        ctx.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m)
-        m.widthPixels to m.heightPixels
-    }
-}
-
-/** [ui] harus konteks Activity. */
-fun aiCacheForScreen(ui: Context, folder: String, penuh: Boolean): AiCache {
-    val (w, h) = screenSize(ui)
-    return AiCache(ui.applicationContext, folder, w, h, penuh)
-}
-
 /** Pasangan gambar berurutan, termasuk dari yang terakhir kembali ke yang pertama. */
 private fun pairsOf(items: List<Item>): List<Pair<Item, Item>> =
     if (items.size < 2) emptyList()
@@ -84,7 +61,7 @@ private fun pairsOf(items: List<Item>): List<Pair<Item, Item>> =
         .filter { (a, b) -> !a.video && !b.video }
 
 /** Satu folder yang menunggu diproses. */
-data class AiTask(val folder: String, val w: Int, val h: Int)
+data class AiTask(val folder: String)
 
 /** Status proses dan antrean, dibaca oleh layar daftar folder dan pengaturan. */
 object AiJob {
@@ -143,7 +120,7 @@ class AiService : Service() {
         )
 
         if (folder != null && !AiJob.isBusy(folder)) {
-            AiJob.queue.add(AiTask(folder, intent.getIntExtra("w", 0), intent.getIntExtra("h", 0)))
+            AiJob.queue.add(AiTask(folder))
         }
         if (runner != null) return START_REDELIVER_INTENT
 
@@ -184,21 +161,23 @@ class AiService : Service() {
     private suspend fun process(task: AiTask) {
         val app = applicationContext
         val name = Library.name(task.folder)
-        if (task.w <= 0 || task.h <= 0) return
         if (!Rife.prepare(app)) {
             AiJob.message = "AI tidak didukung di HP ini"
             return
         }
         // hasil versi 1.2 di cache sementara tidak dipakai lagi
         File(cacheDir, "ai").deleteRecursively()
+        // hasil seukuran layar (sampai 1.4) tidak cocok lagi
+        File(noBackupFilesDir, "ai").deleteRecursively()
 
-        val penuh = Prefs(app).settings(task.folder).penuh
-        val cache = AiCache(app, task.folder, task.w, task.h, penuh)
+        val limit = Prefs(app).settings(task.folder).kualitas
+        val cache = AiCache(app, task.folder, limit)
         val items = listImages(app, Uri.parse(task.folder))
         val pairs = pairsOf(items)
         AiJob.total = pairs.size
         var ready = 0
         var failed = 0
+        var lowered = 0
         var computed = 0
         var spent = 0L
         for ((i, pair) in pairs.withIndex()) {
@@ -215,14 +194,15 @@ class AiService : Service() {
                 val left = if (computed > 0) " · sisa sekitar ${duration(spent / computed * (pairs.size - i))}" else ""
                 report("$name: ${i + 1}/${pairs.size}$left")
                 val start = SystemClock.elapsedRealtime()
-                val ok = try {
-                    gate.withLock { build(cache, a, b) }
+                val used = try {
+                    gate.withLock { build(cache, a, b, limit) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    false
+                    null
                 }
-                if (ok) {
+                if (used != null) {
+                    if (used < limit) lowered++
                     ready++
                     computed++
                     spent += SystemClock.elapsedRealtime() - start
@@ -235,20 +215,22 @@ class AiService : Service() {
                 Library.update(app, task.folder) { it.copy(count = items.size, done = ready, total = pairs.size) }
             }
         }
-        AiJob.message = if (failed > 0) "$name: selesai, $failed transisi gagal" else "$name: selesai"
+        AiJob.message = "$name: selesai" +
+            (if (failed > 0) ", $failed transisi gagal" else "") +
+            (if (lowered > 0) ", $lowered transisi diturunkan kualitasnya" else "")
     }
 
     /** Dekode terpisah dari pemutar. GIF dan WebP animasi dilewati (bukan kegagalan). */
-    private suspend fun build(cache: AiCache, a: Item, b: Item): Boolean {
+    private suspend fun build(cache: AiCache, a: Item, b: Item, limit: Int): Int? {
         val moving = listOf(a, b).any { item ->
             (contentResolver.openInputStream(item.uri)?.use { animationDurationMs(it) } ?: 0L) > 0
         }
         if (moving) {
             cache.markSkipped(a.uri, b.uri)
-            return true
+            return limit
         }
-        val x = ImageLoader.decode(this, a.uri, 1600) ?: return false
-        val y = ImageLoader.decode(this, b.uri, 1600) ?: return false
+        val x = ImageLoader.decode(this, a.uri, limit * 2) ?: return null
+        val y = ImageLoader.decode(this, b.uri, limit * 2) ?: return null
         return cache.build(a.uri, b.uri, x, y)
     }
     private fun report(text: String) {
@@ -325,10 +307,10 @@ fun AiPanel(folder: String, items: List<Item>, settings: Settings, loading: Bool
     val processing = AiJob.current == folder
     val queued = AiJob.isQueued(folder)
 
-    LaunchedEffect(pairs, settings.penuh, processing, deleted) {
+    LaunchedEffect(pairs, settings.kualitas, processing, deleted) {
         ready = null
         if (loading || processing) return@LaunchedEffect
-        val cache = aiCacheForScreen(ctx, folder, settings.penuh)
+        val cache = AiCache(ctx.applicationContext, folder, settings.kualitas)
         val n = withContext(Dispatchers.IO) { pairs.count { (a, b) -> cache.has(a.uri, b.uri) } }
         ready = n
         if (items.isNotEmpty()) {
@@ -337,10 +319,9 @@ fun AiPanel(folder: String, items: List<Item>, settings: Settings, loading: Bool
     }
 
     fun start() {
-        val (w, h) = screenSize(ctx)
         ContextCompat.startForegroundService(
             ctx,
-            Intent(ctx, AiService::class.java).putExtra("folder", folder).putExtra("w", w).putExtra("h", h),
+            Intent(ctx, AiService::class.java).putExtra("folder", folder),
         )
     }
 
@@ -350,7 +331,7 @@ fun AiPanel(folder: String, items: List<Item>, settings: Settings, loading: Bool
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "Cukup diproses sekali. Durasi transisi dan jeda bebas diubah kapan saja. " +
-                "Hanya mengubah tampilan gambar (utuh/penuh) atau orientasi layar yang perlu proses lagi. " +
+                "Orientasi dan tampilan utuh/penuh juga bebas diganti. Hanya ganti kualitas yang perlu proses lagi. " +
                 "Proses bisa berjam-jam untuk folder besar, jadi sambil di-charge.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

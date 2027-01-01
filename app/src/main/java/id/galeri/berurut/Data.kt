@@ -16,6 +16,8 @@ data class Settings(
     /** true = gambar memenuhi layar (dipotong), false = gambar utuh dengan pinggir hitam */
     val penuh: Boolean = false,
     val suara: Boolean = true,
+    /** batas sisi terpanjang frame transisi AI */
+    val kualitas: Int = 1280,
 )
 
 class Prefs(ctx: Context) {
@@ -39,6 +41,7 @@ class Prefs(ctx: Context) {
             efek = runCatching { Efek.valueOf(sp.getString(key("efek"), "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
             penuh = sp.getBoolean(key("penuh"), false),
             suara = sp.getBoolean(key("suara"), true),
+            kualitas = sp.getInt(key("kualitas"), 1280),
         )
     }
 
@@ -50,6 +53,7 @@ class Prefs(ctx: Context) {
                 .putString("efek$suffix", s.efek.name)
                 .putBoolean("penuh$suffix", s.penuh)
                 .putBoolean("suara$suffix", s.suara)
+                .putInt("kualitas$suffix", s.kualitas)
         }
         edit.apply()
     }

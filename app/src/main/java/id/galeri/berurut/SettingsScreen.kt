@@ -91,6 +91,10 @@ fun SettingsScreen(
             RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
             RadioRow("AI (percobaan, untuk ilustrasi/anime)", settings.efek == Efek.AI) { onChange(settings.copy(efek = Efek.AI)) }
             if (settings.efek == Efek.AI) {
+                Text("Kualitas transisi AI (ganti pilihan perlu proses lagi)", fontWeight = FontWeight.Medium)
+                for ((label, side) in listOf("Hemat (1280)" to 1280, "Tajam (1920)" to 1920, "Maksimal (2712)" to 2712)) {
+                    RadioRow(label, settings.kualitas == side) { onChange(settings.copy(kualitas = side)) }
+                }
                 AiPanel(folder, items, settings, loading)
             }
         }

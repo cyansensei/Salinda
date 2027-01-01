@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 private fun Context.findActivity(): Activity? {
     var c = this
@@ -132,9 +134,12 @@ fun PlayerScreen(
         }
     }
 
-    // ukuran layar yang sama dipakai saat memproses, supaya hasilnya cocok
-    val aiCache = remember(viewSize) {
-        if (settings.efek == Efek.AI && settings.transisiMs > 0) aiCacheForScreen(ctx, folder, settings.penuh) else null
+    val aiCache = remember {
+        if (settings.efek == Efek.AI && settings.transisiMs > 0) {
+            AiCache(ctx.applicationContext, folder, settings.kualitas)
+        } else {
+            null
+        }
     }
     // frame AI untuk perpindahan berikutnya, dimuat lebih awal
     val aiNext = remember { HashMap<String, List<ImageBitmap>>() }
@@ -309,12 +314,18 @@ fun PlayerScreen(
         val ai = aiFrames
         if (ai != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // leburkan dua frame bersebelahan supaya durasi panjang tetap halus
-                val pos = (fade.value * (ai.size - 1)).coerceIn(0f, (ai.size - 1).toFloat())
-                val i = pos.toInt()
-                val dst = IntSize(size.width.toInt(), size.height.toInt())
-                drawImage(ai[i], dstSize = dst)
-                if (i + 1 < ai.size) drawImage(ai[i + 1], dstSize = dst, alpha = pos - i)
+                // satu frame utuh, tanpa peleburan, supaya tidak berbayang
+                val img = ai[(fade.value * (ai.size - 1)).roundToInt().coerceIn(0, ai.size - 1)]
+                val sx = size.width / img.width
+                val sy = size.height / img.height
+                val s = if (settings.penuh) maxOf(sx, sy) else minOf(sx, sy)
+                val w = (img.width * s).roundToInt()
+                val h = (img.height * s).roundToInt()
+                drawImage(
+                    img,
+                    dstOffset = IntOffset((size.width.toInt() - w) / 2, (size.height.toInt() - h) / 2),
+                    dstSize = IntSize(w, h),
+                )
             }
         } else if (m != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
