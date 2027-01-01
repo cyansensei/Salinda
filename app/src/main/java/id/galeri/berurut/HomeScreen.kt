@@ -202,8 +202,8 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                         rotationZ = tilt
                     }
                     .shadow(8.dp, TileShape)
-                if (folders.size > 2) Cover(folders[2].uri, layer(5f), 0.35f)
-                Cover(folders[1].uri, layer(2.5f), 0.15f)
+                if (folders.size > 2) Cover(folders[2].uri, layer(4f), 0.35f)
+                Cover(folders[1].uri, layer(2f), 0.15f)
                 Cover(folders[0].uri, layer(0f))
             }
         }
@@ -313,7 +313,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (selecting) {
@@ -387,8 +387,8 @@ fun HomeScreen(
                 }
             },
             columns = GridCells.Fixed(if (Display.tall) 2 else 3),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
                 items(Library.categories, key = { "k:$it" }) { group ->
                     val key = "k:$group"
