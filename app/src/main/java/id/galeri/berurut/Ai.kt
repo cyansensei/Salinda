@@ -8,12 +8,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.nio.ByteBuffer
@@ -152,6 +154,7 @@ class AiCache(
         val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         for (i in 1..count) {
             coroutineContext.ensureActive()
+            val start = SystemClock.elapsedRealtime()
             if (!Rife.interpolate(inA, inB, width, height, i / (count + 1f), out)) return false
             out.rewind()
             out.get(rgbOut)
@@ -163,6 +166,9 @@ class AiCache(
             }
             frame.setPixels(px, 0, width, 0, 0, width, height)
             save(frame, File(d, "$i.jpg"))
+            // beri napas untuk aplikasi lain; dibaca tiap frame supaya perubahan langsung berlaku
+            val rest = (SystemClock.elapsedRealtime() - start) * Prefs(ctx).intensitas().istirahat
+            if (rest > 0) delay(rest)
         }
         return true
     }

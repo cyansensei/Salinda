@@ -35,6 +35,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
@@ -304,6 +308,7 @@ fun AiPanel(folder: String, items: List<Item>, settings: Settings, loading: Bool
     var ready by remember { mutableStateOf<Int?>(null) }
     var deleted by remember { mutableIntStateOf(0) }
     val pairs = remember(items) { pairsOf(items) }
+    var intensitas by remember { mutableStateOf(Prefs(ctx).intensitas()) }
     val processing = AiJob.current == folder
     val queued = AiJob.isQueued(folder)
 
@@ -335,6 +340,20 @@ fun AiPanel(folder: String, items: List<Item>, settings: Settings, loading: Bool
                 "Proses bisa berjam-jam untuk folder besar, jadi sambil di-charge.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text("Intensitas proses (semua folder, bisa diganti saat berjalan)")
+        for (level in Intensitas.values()) {
+            val choose = {
+                intensitas = level
+                Prefs(ctx).saveIntensitas(level)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = choose),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = intensitas == level, onClick = choose)
+                Text(level.label)
+            }
+        }
         if (processing) {
             if (AiJob.total > 0) {
                 LinearProgressIndicator(

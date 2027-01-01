@@ -9,6 +9,13 @@ data class Item(val name: String, val uri: Uri, val num: Long?, val video: Boole
 
 enum class Efek { TANPA, PUDAR, MENYATU, AI }
 
+/** [istirahat] = lama jeda setelah tiap frame, sebagai kelipatan waktu hitungnya. */
+enum class Intensitas(val label: String, val istirahat: Int) {
+    MAKS("Maksimal (paling cepat, HP berat dipakai)", 0),
+    SEDANG("Sedang (sekitar 2x lebih lama)", 1),
+    RENDAH("Rendah (sekitar 4x lebih lama, paling ringan)", 3),
+}
+
 data class Settings(
     val jedaMs: Long = 3000,
     val transisiMs: Long = 1000,
@@ -28,6 +35,14 @@ class Prefs(ctx: Context) {
 
     fun saveLibrary(json: String) {
         sp.edit().putString("library", json).apply()
+    }
+
+    /** Intensitas proses AI, berlaku untuk semua folder. */
+    fun intensitas(): Intensitas =
+        runCatching { Intensitas.valueOf(sp.getString("intensitas", null) ?: "MAKS") }.getOrDefault(Intensitas.MAKS)
+
+    fun saveIntensitas(i: Intensitas) {
+        sp.edit().putString("intensitas", i.name).apply()
     }
 
     fun oldFolder(): String? = sp.getString("folder", null)
