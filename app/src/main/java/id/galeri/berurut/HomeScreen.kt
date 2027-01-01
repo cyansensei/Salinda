@@ -1,8 +1,10 @@
 package id.galeri.berurut
 
-import androidx.compose.ui.draw.shadow
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.BoxScope
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
@@ -139,6 +141,15 @@ fun BoxScope.CoverImage(folder: String?) {
     }
 }
 
+/** Bayangan lembut yang digambar sendiri, karena bayangan bawaan hampir tidak terlihat di latar gelap. */
+private fun Modifier.softShadow(blur: Dp = 10.dp, dx: Dp = 0.dp, dy: Dp = 4.dp, alpha: Float = 0.65f): Modifier = drawBehind {
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.argb(255, 16, 21, 18)
+    paint.setShadowLayer(blur.toPx(), dx.toPx(), dy.toPx(), android.graphics.Color.argb((alpha * 255).toInt(), 0, 0, 0))
+    val r = 12.dp.toPx()
+    drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
+}
+
 /** Satu lapisan kartu: gambar kecil folder, bisa diredupkan untuk lapisan belakang. */
 @Composable
 private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
@@ -146,7 +157,20 @@ private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
     LaunchedEffect(folder) { folder?.let { Thumbs.load(ctx, it) } }
     Box(modifier.clip(TileShape).background(TileColor)) {
         CoverImage(folder)
-        if (shade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shade)))
+        // kilau tipis di atas dan gelap di bawah memberi kesan tebal tanpa garis tepi
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.09f),
+                    0.22f to Color.Transparent,
+                    0.72f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.22f),
+                ),
+            ),
+        )
+        // tanpa gambar, lapisan belakang dibuat lebih terang supaya tidak menyatu dengan yang depan
+        if (shade > 0f && Display.hidden) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = shade * 0.4f)))
+        else if (shade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shade)))
     }
 }
 
@@ -156,6 +180,7 @@ private fun FolderTile(folder: String, selected: Boolean, progress: Float, onCli
     Box(
         Modifier
             .aspectRatio(Display.ratio)
+            .softShadow()
             .clip(TileShape)
             .clickable(onClick = onClick),
     ) {
@@ -191,7 +216,7 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                 Modifier.fillMaxSize().background(TileColor.copy(alpha = 0.5f)).border(1.5.dp, accent.copy(alpha = 0.45f), TileShape),
                 contentAlignment = Alignment.Center,
             ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
-            1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
+            1 -> Cover(folders[0].uri, Modifier.fillMaxSize().softShadow())
             else -> {
                 // tumpukan diperkecil supaya lapisan miring muat di dalam ubin sendiri;
                 // lapisan belakang diputar searah jarum jam dari pojok kanan bawah
@@ -203,10 +228,10 @@ private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Uni
                         transformOrigin = TransformOrigin(1f, 1f)
                         rotationZ = tilt
                     }
-                    .shadow(8.dp, TileShape)
-                if (folders.size > 2) Cover(folders[2].uri, layer(8f), 0.35f)
-                Cover(folders[1].uri, layer(if (folders.size > 2) 4f else 8f), 0.15f)
-                Cover(folders[0].uri, layer(0f))
+                if (folders.size > 2) Cover(folders[2].uri, layer(8f).softShadow(), 0.45f)
+                Cover(folders[1].uri, layer(if (folders.size > 2) 4f else 8f).softShadow(12.dp, 2.dp, 2.dp, 0.7f), 0.25f)
+                // bayangan depan jatuh ke arah lapisan belakang, jadi batasnya jelas
+                Cover(folders[0].uri, layer(0f).softShadow(16.dp, 5.dp, -2.dp, 0.85f))
             }
         }
         // selagi memilih folder, tandai kelompok sebagai tujuan
@@ -304,8 +329,15 @@ fun HomeScreen(
 
     var menu by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = selecting || menu) {
-        if (menu) menu = false else selected = emptySet()
+    var options by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selecting || menu || options) {
+        if (menu || options) {
+            menu = false
+            options = false
+        } else {
+            selected = emptySet()
+        }
     }
 
     val shown = Library.folders.filter { it.category == "" }
@@ -332,7 +364,7 @@ fun HomeScreen(
         }
         LazyVerticalGrid(
             state = gridState,
-            contentPadding = PaddingValues(top = if (selecting) 0.dp else 56.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = if (selecting) 0.dp else 72.dp, bottom = 96.dp),
             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 // tekan lama lalu seret; dibaca lebih dulu dari ubin dan gulir
                 awaitEachGesture {
@@ -430,7 +462,6 @@ fun HomeScreen(
     }
 
     if (!selecting && category == null) {
-        OptionsButton(Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(12.dp))
         SpeedDial(
             open = menu,
             onToggle = { menu = !menu },
@@ -441,6 +472,13 @@ fun HomeScreen(
             onGroup = {
                 menu = false
                 Library.addCategory(ctx)
+            },
+        )
+        OptionsDial(
+            open = options,
+            onToggle = {
+                options = !options
+                menu = false
             },
         )
     }
@@ -500,42 +538,5 @@ fun HomeScreen(
             },
             dismissButton = { TextButton(onClick = { removing = false }) { Text("Batal") } },
         )
-    }
-}
-
-/** Tombol titik tiga melayang di kanan atas. */
-@Composable
-private fun OptionsButton(modifier: Modifier) {
-    val ctx = LocalContext.current
-    var open by remember { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.onSurface
-    Box(modifier) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .shadow(8.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color(0xF0252F2A))
-                .clickable { open = true },
-            contentAlignment = Alignment.Center,
-        ) { Text("⋮", fontSize = 22.sp, color = color, fontWeight = FontWeight.Bold) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(if (Display.hidden) "Tampilkan semua thumbnail" else "Sembunyikan semua thumbnail") },
-                leadingIcon = { EyeIcon(!Display.hidden, color) },
-                onClick = {
-                    Display.toggleHidden(ctx)
-                    open = false
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(if (Display.tall) "Grid 3 kotak" else "Grid 2 kotak memanjang") },
-                leadingIcon = { GridIcon(if (Display.tall) 3 else 2, color) },
-                onClick = {
-                    Display.toggleTall(ctx)
-                    open = false
-                },
-            )
-        }
     }
 }

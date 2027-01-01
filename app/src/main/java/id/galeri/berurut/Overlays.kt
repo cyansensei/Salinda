@@ -1,5 +1,7 @@
 package id.galeri.berurut
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.Spacer
 import kotlin.math.abs
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.min
@@ -102,20 +104,84 @@ fun SpeedDial(open: Boolean, onToggle: () -> Unit, onFolder: () -> Unit, onGroup
 }
 
 @Composable
-private fun DialItem(open: Boolean, delayMs: Int, label: String, onClick: () -> Unit) {
+private fun DialItem(
+    open: Boolean,
+    delayMs: Int,
+    label: String,
+    onClick: () -> Unit,
+    fromTop: Boolean = false,
+    icon: (@Composable () -> Unit)? = null,
+) {
+    val side = if (fromTop) -1 else 1
     AnimatedVisibility(
         visible = open,
         enter = fadeIn(tween(180, delayMs)) +
-            slideInVertically(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)) { it * 2 } +
+            slideInVertically(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)) { it * 2 * side } +
             scaleIn(tween(220, delayMs), initialScale = 0.6f),
-        exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it } + scaleOut(tween(160), targetScale = 0.6f),
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(160)) { it * side } + scaleOut(tween(160), targetScale = 0.6f),
     ) {
-        ExtendedFloatingActionButton(onClick = onClick) { Text(label) }
+        ExtendedFloatingActionButton(onClick = onClick) {
+            if (icon != null) {
+                icon()
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(label)
+        }
     }
 }
 
 /** Kartu yang terakhir di depan, supaya tidak balik ke awal setelah membuka folder. */
 private var lastFront = ""
+
+/** Tombol titik tiga di kanan atas, model dan animasinya sama dengan tombol +. */
+@Composable
+fun OptionsDial(open: Boolean, onToggle: () -> Unit) {
+    val ctx = LocalContext.current
+    val turn by animateFloatAsState(if (open) 90f else 0f, spring(dampingRatio = 0.55f, stiffness = 380f), label = "titik")
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xB3000000))
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onToggle),
+            )
+        }
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(20.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            FloatingActionButton(
+                onClick = onToggle,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Text("⋮", fontSize = 30.sp, modifier = Modifier.graphicsLayer { rotationZ = turn }) }
+            DialItem(
+                open,
+                0,
+                if (Display.hidden) "Tampilkan thumbnail" else "Sembunyikan thumbnail",
+                {
+                    Display.toggleHidden(ctx)
+                    onToggle()
+                },
+                fromTop = true,
+                icon = { EyeIcon(!Display.hidden, LocalContentColor.current) },
+            )
+            DialItem(
+                open,
+                60,
+                if (Display.tall) "Grid 3 kotak" else "Grid 2 kotak",
+                {
+                    Display.toggleTall(ctx)
+                    onToggle()
+                },
+                fromTop = true,
+                icon = { GridIcon(if (Display.tall) 3 else 2, LocalContentColor.current) },
+            )
+        }
+    }
+}
 
 /**
  * Isi kelompok keluar dari tumpukannya lalu mengambang. Satu kartu selalu di depan.
