@@ -97,7 +97,6 @@ fun PlayerScreen(
     var resumed by remember { mutableStateOf(true) }                 // false saat aplikasi di latar belakang
     var morph by remember { mutableStateOf<MorphData?>(null) }       // transisi Menyatu yang sedang jalan
     var aiFrames by remember { mutableStateOf<List<ImageBitmap>?>(null) } // transisi AI yang sedang jalan
-    var aiStatus by remember { mutableStateOf("") }
     var modeLabel by remember { mutableStateOf("") }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val fade = remember { Animatable(1f) }
@@ -132,52 +131,12 @@ fun PlayerScreen(
         }
     }
 
+    // ukuran layar yang sama dipakai saat memproses, supaya hasilnya cocok
     val aiCache = remember(viewSize) {
-        if (settings.efek == Efek.AI && settings.transisiMs > 0 && viewSize.width > 0) {
-            AiCache(ctx.applicationContext, viewSize.width, viewSize.height, settings.penuh, settings.transisiMs)
-        } else {
-            null
-        }
+        if (settings.efek == Efek.AI) aiCacheForScreen(ctx, settings) else null
     }
     // frame AI untuk perpindahan berikutnya, dimuat lebih awal
     val aiNext = remember { HashMap<String, List<ImageBitmap>>() }
-
-    // Hitung frame AI di latar belakang, mulai dari posisi awal, satu pasangan demi satu
-    LaunchedEffect(aiCache) {
-        val cache = aiCache ?: return@LaunchedEffect
-        val pairsToDo = (0 until n).map { (index + it) % n }
-            .map { items[it] to items[(it + 1) % n] }
-            .filter { (a, b) -> n > 1 && !a.video && !b.video }
-        withContext(Dispatchers.Default) {
-            if (!Rife.prepare(ctx.applicationContext)) {
-                aiStatus = "AI tidak didukung di HP ini"
-                return@withContext
-            }
-            var done = 0
-            var failed = 0
-            for ((a, b) in pairsToDo) {
-                ensureActive()
-                aiStatus = "AI siap $done/${pairsToDo.size}"
-                val ok = try {
-                    cache.has(a.uri, b.uri) || run {
-                        // dekode terpisah supaya tidak terbuang oleh pemutar; animasi dilewati
-                        val moving = listOf(a, b).any { item ->
-                            (ctx.contentResolver.openInputStream(item.uri)?.use { animationDurationMs(it) } ?: 0L) > 0
-                        }
-                        val x = if (moving) null else ImageLoader.decode(ctx, a.uri, 1600)
-                        val y = if (moving) null else ImageLoader.decode(ctx, b.uri, 1600)
-                        x != null && y != null && cache.build(a.uri, b.uri, x, y)
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    false
-                }
-                if (ok) done++ else failed++
-            }
-            aiStatus = "AI siap $done/${pairsToDo.size}" + (if (failed > 0) " ($failed dilewati)" else "")
-        }
-    }
 
     // Layar penuh sungguhan dan layar tetap menyala selama tayangan
     DisposableEffect(Unit) {
@@ -252,7 +211,7 @@ fun PlayerScreen(
                 val from = items[old!!.index].uri
                 val to = items[index].uri
                 val frames = aiNext["$from>$to"]
-                    ?: withContext(Dispatchers.IO) { aiCache?.frames(from, to) }
+                    ?: aiCache?.frames(from, to)
                 if (frames != null) {
                     fade.snapTo(0f)
                     aiFrames = frames
@@ -262,7 +221,7 @@ fun PlayerScreen(
                     aiFrames = null
                     done = true
                 } else {
-                    modeLabel = "Pudar (AI belum siap)"
+                    modeLabel = "Pudar (belum diproses)"
                 }
             }
 
@@ -305,7 +264,7 @@ fun PlayerScreen(
         if (n > 1 && aiCache != null) {
             val from = items[index].uri
             val to = nextItem.uri
-            withContext(Dispatchers.IO) { aiCache.frames(from, to) }?.let { aiNext["$from>$to"] = it }
+            aiCache.frames(from, to)?.let { aiNext["$from>$to"] = it }
         }
         val preloadMs = System.currentTimeMillis() - preloadStart
 
@@ -403,7 +362,6 @@ fun PlayerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val info = "${index + 1} / $n  ·  ${items[index].name}" +
-                    (if (settings.efek == Efek.AI && aiStatus.isNotEmpty()) "  ·  $aiStatus" else "") +
                     (if (settings.efek != Efek.TANPA && modeLabel.isNotEmpty()) "  ·  $modeLabel" else "")
                 (incoming ?: shown)?.let { if (it.durationMs > 0) ProgressLine(it) }
                 Text(info, color = Color.White, fontSize = 13.sp, maxLines = 2)

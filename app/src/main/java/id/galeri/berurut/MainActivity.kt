@@ -110,7 +110,7 @@ fun GaleriApp() {
     } else {
         SettingsScreen(
             folderName = folderName,
-            count = items.size,
+            items = items,
             loading = loading,
             error = error,
             settings = settings,

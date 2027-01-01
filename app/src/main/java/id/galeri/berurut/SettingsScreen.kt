@@ -39,7 +39,7 @@ private fun formatSeconds(ms: Long): String =
 @Composable
 fun SettingsScreen(
     folderName: String?,
-    count: Int,
+    items: List<Item>,
     loading: Boolean,
     error: String?,
     settings: Settings,
@@ -47,6 +47,7 @@ fun SettingsScreen(
     onChange: (Settings) -> Unit,
     onStart: () -> Unit,
 ) {
+    val count = items.size
     var jedaText by remember { mutableStateOf(formatSeconds(settings.jedaMs)) }
     var transisiText by remember { mutableStateOf(formatSeconds(settings.transisiMs)) }
 
@@ -65,7 +66,7 @@ fun SettingsScreen(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onPickFolder, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = onPickFolder, enabled = !AiJob.running, modifier = Modifier.fillMaxWidth()) {
                 Text(if (folderName == null) "Pilih folder" else "Ganti folder")
             }
             when {
@@ -95,10 +96,7 @@ fun SettingsScreen(
             RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
             RadioRow("AI (percobaan, untuk ilustrasi/anime)", settings.efek == Efek.AI) { onChange(settings.copy(efek = Efek.AI)) }
             if (settings.efek == Efek.AI) {
-                Text(
-                    "Frame perantara dihitung saat tayangan berjalan lalu disimpan. Selama belum siap dipakai pudar. Progresnya terlihat di menu bawah.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                AiPanel(items, settings, loading)
             }
         }
 

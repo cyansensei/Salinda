@@ -10,6 +10,10 @@ import android.graphics.RectF
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.nio.ByteBuffer
@@ -59,6 +63,7 @@ class AiCache(
     private val crop: Boolean,
     transisiMs: Long,
 ) {
+    private val root = File(ctx.noBackupFilesDir, "ai")
     private val scale = min(1f, LONG_SIDE.toFloat() / max(viewW, viewH))
     val width = max(2, (viewW * scale).roundToInt())
     val height = max(2, (viewH * scale).roundToInt())
@@ -69,7 +74,7 @@ class AiCache(
         val key = "$a|${stamp(a)}|$b|${stamp(b)}|$width|$height|$crop|$count"
         val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return File(ctx.cacheDir, "ai/$hash")
+        return File(root, hash)
     }
 
     /** Ukuran dan waktu ubah, supaya file yang diganti dihitung ulang. */
@@ -81,13 +86,24 @@ class AiCache(
 
     fun has(a: Uri, b: Uri): Boolean = File(dir(a, b), "done").exists()
 
-    /** Frame lengkap dari gambar awal sampai akhir, atau null kalau belum dihitung. */
-    fun frames(a: Uri, b: Uri): List<ImageBitmap>? {
-        val d = dir(a, b)
-        if (!File(d, "done").exists()) return null
-        return (0..count + 1).map {
-            BitmapFactory.decodeFile(File(d, "$it.jpg").path)?.asImageBitmap() ?: return null
-        }
+    /**
+     * Frame lengkap dari gambar awal sampai akhir, atau null kalau belum dihitung.
+     * Untuk arah mundur dipakai hasil arah maju yang dibalik.
+     */
+    suspend fun frames(a: Uri, b: Uri): List<ImageBitmap>? {
+        val forward = dir(a, b)
+        if (File(forward, "done").exists()) return read(forward)
+        val backward = dir(b, a)
+        if (File(backward, "done").exists()) return read(backward)?.reversed()
+        return null
+    }
+
+    /** Dekode beberapa frame sekaligus supaya cepat saat digeser beruntun. */
+    private suspend fun read(d: File): List<ImageBitmap>? = coroutineScope {
+        val all = (0..count + 1).map {
+            async(Dispatchers.IO) { BitmapFactory.decodeFile(File(d, "$it.jpg").path)?.asImageBitmap() }
+        }.awaitAll()
+        if (all.any { it == null }) null else all.filterNotNull()
     }
 
     /** Hitung semua frame untuk satu pasangan. Bisa dibatalkan di antara frame. */
@@ -103,15 +119,18 @@ class AiCache(
         val inA = rgb(first)
         val inB = rgb(last)
         val out = ByteBuffer.allocateDirect(width * height * 3)
+        val rgbOut = ByteArray(width * height * 3)
         val px = IntArray(width * height)
         val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         for (i in 1..count) {
             coroutineContext.ensureActive()
             if (!Rife.interpolate(inA, inB, width, height, i / (count + 1f), out)) return false
+            out.rewind()
+            out.get(rgbOut)
             for (p in px.indices) {
-                val r = out.get(p * 3).toInt() and 255
-                val g = out.get(p * 3 + 1).toInt() and 255
-                val bl = out.get(p * 3 + 2).toInt() and 255
+                val r = rgbOut[p * 3].toInt() and 255
+                val g = rgbOut[p * 3 + 1].toInt() and 255
+                val bl = rgbOut[p * 3 + 2].toInt() and 255
                 px[p] = Color.rgb(r, g, bl)
             }
             frame.setPixels(px, 0, width, 0, 0, width, height)
@@ -150,7 +169,7 @@ class AiCache(
     }
 
     private fun save(bmp: Bitmap, f: File) {
-        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        f.outputStream().use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 100, it)) { "gagal menyimpan" } }
     }
 
     private companion object {
