@@ -27,7 +27,20 @@ jobs:
           unzip -q ncnn.zip
           mv ncnn-20250428-android-vulkan app/src/main/cpp/ncnn
 
+      - name: Siapkan kunci tanda tangan
+        env:
+          KEYSTORE_B64: ${{ secrets.SALINDA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/salinda.keystore"
+            echo "SALINDA_KEYSTORE_FILE=$RUNNER_TEMP/salinda.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret SALINDA_KEYSTORE_B64 belum ada, APK ditandatangani dengan kunci sementara"
+          fi
+
       - name: Build APK debug
+        env:
+          SALINDA_KEYSTORE_PASSWORD: ${{ secrets.SALINDA_KEYSTORE_PASSWORD }}
         run: gradle assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@v4

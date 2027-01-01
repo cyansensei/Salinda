@@ -26,6 +26,17 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
 
+    // Kunci tanda tangan tetap dari GitHub Secrets, supaya update bisa dipasang tanpa uninstall
+    val keystore = System.getenv("SALINDA_KEYSTORE_FILE")
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs.getByName("debug") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("SALINDA_KEYSTORE_PASSWORD")
+            keyAlias = "salinda"
+            keyPassword = System.getenv("SALINDA_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
