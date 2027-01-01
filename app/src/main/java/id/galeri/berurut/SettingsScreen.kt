@@ -39,7 +39,6 @@ private fun formatSeconds(ms: Long): String =
 
 @Composable
 fun SettingsScreen(
-    folder: String,
     folderName: String,
     items: List<Item>,
     loading: Boolean,
@@ -78,7 +77,7 @@ fun SettingsScreen(
                 parseSeconds(t)?.let { onChange(settings.copy(jedaMs = it)) }
             },
             label = { Text("Jeda (detik)") },
-            supportingText = { Text("Lama gambar tampil setelah transisi. Boleh 0. Video diputar sampai habis, GIF dan WebP animasi minimal satu putaran.") },
+            supportingText = { Text("Lama gambar tampil setelah transisi. Boleh 0.") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
@@ -88,15 +87,6 @@ fun SettingsScreen(
             Text("Efek transisi", fontWeight = FontWeight.Medium)
             RadioRow("Tanpa transisi", settings.efek == Efek.TANPA) { onChange(settings.copy(efek = Efek.TANPA)) }
             RadioRow("Pudar (tanpa layar gelap)", settings.efek == Efek.PUDAR) { onChange(settings.copy(efek = Efek.PUDAR)) }
-            RadioRow("Menyatu (untuk gambar diam yang mirip)", settings.efek == Efek.MENYATU) { onChange(settings.copy(efek = Efek.MENYATU)) }
-            RadioRow("AI (percobaan, untuk ilustrasi/anime)", settings.efek == Efek.AI) { onChange(settings.copy(efek = Efek.AI)) }
-            if (settings.efek == Efek.AI) {
-                Text("Kualitas transisi AI (ganti pilihan perlu proses lagi)", fontWeight = FontWeight.Medium)
-                for ((label, side) in listOf("Hemat (1280)" to 1280, "Tajam (1920)" to 1920, "Maksimal (2712)" to 2712)) {
-                    RadioRow(label, settings.kualitas == side) { onChange(settings.copy(kualitas = side)) }
-                }
-                AiPanel(folder, items, settings, loading)
-            }
         }
 
         OutlinedTextField(
@@ -106,7 +96,7 @@ fun SettingsScreen(
                 parseSeconds(t)?.let { onChange(settings.copy(transisiMs = it)) }
             },
             label = { Text("Durasi transisi (detik)") },
-            supportingText = { Text("Boleh 0. Tidak dipakai jika tanpa transisi. Menyatu butuh gambar yang mirip, misalnya foto beruntun. Jika berbeda jauh, otomatis dipakai pudar.") },
+            supportingText = { Text("Boleh 0. Tidak dipakai jika tanpa transisi.") },
             singleLine = true,
             enabled = settings.efek != Efek.TANPA,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -117,12 +107,6 @@ fun SettingsScreen(
             Text("Tampilan gambar", fontWeight = FontWeight.Medium)
             RadioRow("Utuh (ada pinggir hitam)", !settings.penuh) { onChange(settings.copy(penuh = false)) }
             RadioRow("Penuh layar (bagian pinggir terpotong)", settings.penuh) { onChange(settings.copy(penuh = true)) }
-        }
-
-        Column {
-            Text("Suara video", fontWeight = FontWeight.Medium)
-            RadioRow("Nyala", settings.suara) { onChange(settings.copy(suara = true)) }
-            RadioRow("Mati", !settings.suara) { onChange(settings.copy(suara = false)) }
         }
 
         Button(

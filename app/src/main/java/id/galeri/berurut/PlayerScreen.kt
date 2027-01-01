@@ -8,12 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +20,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -34,39 +31,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 
 private fun Context.findActivity(): Activity? {
     var c = this
@@ -77,11 +60,11 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private val Smooth = Easing { f -> f * f * (3f - 2f * f) }
+/** Satu gambar yang sedang tampil di layar. */
+private class Frame(val index: Int, val bitmap: ImageBitmap)
 
 @Composable
 fun PlayerScreen(
-    folder: String,
     items: List<Item>,
     settings: Settings,
     onExit: () -> Unit,
@@ -98,51 +81,7 @@ fun PlayerScreen(
     var shown by remember { mutableStateOf<Frame?>(null) }           // media yang tampil penuh
     var incoming by remember { mutableStateOf<Frame?>(null) }        // media baru yang sedang muncul
     var resumed by remember { mutableStateOf(true) }                 // false saat aplikasi di latar belakang
-    var morph by remember { mutableStateOf<MorphData?>(null) }       // transisi Menyatu yang sedang jalan
-    var aiFrames by remember { mutableStateOf<List<ImageBitmap>?>(null) } // transisi AI yang sedang jalan
-    var modeLabel by remember { mutableStateOf("") }
-    var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val fade = remember { Animatable(1f) }
-    val drawer = remember { MeshDrawer() }
-
-    // Hitungan gerak per pasangan gambar, dibuat lebih awal di latar belakang
-    val pairScope = rememberCoroutineScope()
-    val pairs = remember { LinkedHashMap<String, Deferred<PairFlow?>>() }
-    fun pairFor(a: Int, b: Int): Deferred<PairFlow?> {
-        val key = "$a>$b"
-        synchronized(pairs) {
-            pairs[key]?.let { return it }
-            while (pairs.size >= 4) {
-                val first = pairs.keys.first()
-                pairs.remove(first)
-            }
-            val d = pairScope.async(Dispatchers.Default) {
-                try {
-                    val ba = (preloader.get(items[a]).await() as? Media.Still)?.bitmap
-                    val bb = (preloader.get(items[b]).await() as? Media.Still)?.bitmap
-                    if (ba == null || bb == null || viewSize.width <= 0) {
-                        null
-                    } else {
-                        Morph.compute(ba.asAndroidBitmap(), bb.asAndroidBitmap(), viewSize.width, viewSize.height, settings.penuh)
-                    }
-                } catch (e: Throwable) {
-                    null
-                }
-            }
-            pairs[key] = d
-            return d
-        }
-    }
-
-    val aiCache = remember {
-        if (settings.efek == Efek.AI && settings.transisiMs > 0) {
-            AiCache(ctx.applicationContext, folder, settings.kualitas)
-        } else {
-            null
-        }
-    }
-    // frame AI untuk perpindahan berikutnya, dimuat lebih awal
-    val aiNext = remember { HashMap<String, List<ImageBitmap>>() }
 
     // Layar penuh sungguhan dan layar tetap menyala selama tayangan
     DisposableEffect(Unit) {
@@ -158,7 +97,7 @@ fun PlayerScreen(
         }
     }
 
-    // Video dan animasi berhenti saat aplikasi ditinggalkan
+    // Tayangan berhenti saat aplikasi ditinggalkan
     DisposableEffect(Unit) {
         val lifecycle = (ctx.findActivity() as? ComponentActivity)?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
@@ -171,129 +110,39 @@ fun PlayerScreen(
 
     BackHandler { onExit() }
 
-    // Pemutar: tampilkan media, tunggu jeda (atau video habis), lalu lanjut. Berulang dari awal setelah yang terakhir.
+    // Pemutar: tampilkan gambar, tunggu jeda, lalu lanjut. Berulang dari awal setelah yang terakhir.
     LaunchedEffect(index) {
         // selesaikan transisi sebelumnya yang terpotong (misalnya karena ketukan Berikutnya)
         incoming?.let {
-            if (it.ready.isCompleted) shown = it
+            shown = it
             incoming = null
         }
-        aiFrames = null
-        morph?.let {
-            shown = Frame(it.toIndex, Media.Still(it.to))
-            morph = null
-        }
 
-        val media = preloader.get(items[index]).await()
-        var failed = media == null
-        var transitionMs = 0L
-
-        if (media != null && shown?.index != index) {
-            val old = shown
-            val oldMedia = old?.media
-            val animate = old != null && settings.efek != Efek.TANPA && settings.transisiMs > 0
-            var done = false
-            modeLabel = if (animate) "Pudar" else ""
-
-            if (animate && settings.efek == Efek.MENYATU && viewSize.width > 0 &&
-                oldMedia is Media.Still && media is Media.Still
-            ) {
-                val pf = pairFor(old!!.index, index).await()
-                if (pf != null && pf.similar) {
-                    // gambar lama dan baru digeser mengikuti gerak lalu dilebur
-                    morph = MorphData(oldMedia.bitmap, media.bitmap, index, pf)
-                    modeLabel = "Menyatu"
-                    fade.snapTo(0f)
-                    fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = Smooth))
-                    shown = Frame(index, media)
-                    morph = null
-                    done = true
-                } else {
-                    modeLabel = "Pudar (gambar berbeda jauh)"
-                }
-            }
-
-            if (animate && settings.efek == Efek.AI && oldMedia is Media.Still && media is Media.Still) {
-                val from = items[old!!.index].uri
-                val to = items[index].uri
-                val frames = aiNext["$from>$to"]
-                    ?: aiCache?.frames(from, to)
-                if (frames != null) {
-                    fade.snapTo(0f)
-                    aiFrames = frames
-                    modeLabel = "AI"
-                    fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
-                    shown = Frame(index, media)
-                    aiFrames = null
-                    done = true
-                } else {
-                    modeLabel = "Pudar (belum diproses)"
-                }
-            }
-
-            if (!done) {
-                // media lama tetap penuh di bawah, media baru muncul di atasnya setelah siap
-                val next = Frame(index, media)
+        val bitmap = preloader.get(items[index]).await()
+        if (bitmap != null && shown?.index != index) {
+            val next = Frame(index, bitmap)
+            if (shown != null && settings.efek == Efek.PUDAR && settings.transisiMs > 0) {
+                // gambar lama tetap penuh di bawah, gambar baru muncul di atasnya
                 fade.snapTo(0f)
                 incoming = next
-                if (withTimeoutOrNull(5000) { next.ready.await() } == true) {
-                    if (animate) {
-                        transitionMs = settings.transisiMs
-                        fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
-                    }
-                    shown = next
-                } else {
-                    failed = true
-                    modeLabel = "Tidak bisa diputar"
-                }
-                incoming = null
+                fade.animateTo(1f, tween(settings.transisiMs.toInt(), easing = LinearEasing))
             }
+            shown = next
+            incoming = null
         }
 
-        // siapkan media sekitar posisi ini
+        // siapkan gambar sekitar posisi ini
         val nextItem = items[(index + 1) % n]
         val prevItem = items[(index - 1 + n) % n]
         preloader.keepOnly(setOf(items[index].uri, nextItem.uri, prevItem.uri))
-        if (n > 1) {
-            preloader.dropAnimated(prevItem.uri)
-            preloader.get(nextItem)
-            if (settings.efek == Efek.MENYATU && !items[index].video && !nextItem.video) {
-                pairFor(index, (index + 1) % n)
-            }
-        }
+        if (n > 1) preloader.get(nextItem)
 
-        aiNext.clear()
-
-        val current = shown?.takeIf { it.index == index }
-        // muat frame AI berikutnya selagi gambar ini tampil
-        val preloadStart = System.currentTimeMillis()
-        if (n > 1 && aiCache != null) {
-            val from = items[index].uri
-            val to = nextItem.uri
-            aiCache.frames(from, to)?.let { aiNext["$from>$to"] = it }
-        }
-        val preloadMs = System.currentTimeMillis() - preloadStart
-
-        if (!failed && current != null && current.media is Media.Video) {
-            // video diputar sampai habis, jeda tidak dipakai
-            current.finished.await()
-        } else {
-            val hold = when {
-                failed -> maxOf(settings.jedaMs, 1000L)
-                media is Media.Animated -> {
-                    // minimal satu putaran penuh, lalu genapkan ke putaran berikutnya sampai lewat jeda
-                    val d = media.durationMs
-                    val loops = maxOf(1L, (settings.jedaMs + d - 1) / d)
-                    maxOf(0L, loops * d - transitionMs)
-                }
-                else -> maxOf(0L, settings.jedaMs - preloadMs)
-            }
-            // dihitung setelah transisi selesai, dan berhenti selagi dijeda
-            var waited = 0L
-            while (waited < hold) {
-                delay(50)
-                if (playing && resumed) waited += 50
-            }
+        // dihitung setelah transisi selesai, dan berhenti selagi dijeda
+        val hold = if (bitmap == null) maxOf(settings.jedaMs, 1000L) else settings.jedaMs
+        var waited = 0L
+        while (waited < hold) {
+            delay(50)
+            if (playing && resumed) waited += 50
         }
         while (!playing || !resumed) delay(100)
         delay(30)
@@ -304,63 +153,21 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .onSizeChanged { viewSize = it }
             .pointerInput(Unit) {
                 // menu tetap tampil sampai layar diketuk lagi
                 detectTapGestures { controls = !controls }
             },
     ) {
-        val m = morph
-        val ai = aiFrames
-        if (ai != null) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                // satu frame utuh, tanpa peleburan, supaya tidak berbayang
-                val img = ai[(fade.value * (ai.size - 1)).roundToInt().coerceIn(0, ai.size - 1)]
-                val sx = size.width / img.width
-                val sy = size.height / img.height
-                val s = if (settings.penuh) maxOf(sx, sy) else minOf(sx, sy)
-                val w = (img.width * s).roundToInt()
-                val h = (img.height * s).roundToInt()
-                drawImage(
-                    img,
-                    dstOffset = IntOffset((size.width.toInt() - w) / 2, (size.height.toInt() - h) / 2),
-                    dstSize = IntSize(w, h),
-                )
-            }
-        } else if (m != null) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val p = fade.value
-                drawIntoCanvas { cv ->
-                    drawer.draw(
-                        cv.nativeCanvas,
-                        m.from.asAndroidBitmap(),
-                        m.to.asAndroidBitmap(),
-                        m.pf,
-                        p,
-                        size.width,
-                        size.height,
-                        settings.penuh,
-                    )
-                }
-            }
-        } else {
-            // key per Frame: video tidak mulai ulang saat berpindah dari "incoming" ke "shown"
-            listOfNotNull(shown, incoming).forEach { frame ->
-                key(frame) {
-                    val isIncoming = frame === incoming
-                    MediaLayer(
-                        frame = frame,
-                        play = playing && resumed && frame === (incoming ?: shown),
-                        sound = settings.suara,
-                        loop = n == 1,
-                        crop = settings.penuh,
-                        // tidak boleh benar-benar 0, supaya permukaan video tetap dibuat
-                        modifier = Modifier.graphicsLayer {
-                            this.alpha = if (isIncoming) maxOf(fade.value, 0.01f) else 1f
-                        },
-                    )
-                }
-            }
+        listOfNotNull(shown, incoming).forEach { frame ->
+            val isIncoming = frame === incoming
+            Image(
+                bitmap = frame.bitmap,
+                contentDescription = null,
+                contentScale = if (settings.penuh) ContentScale.Crop else ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { this.alpha = if (isIncoming) fade.value else 1f },
+            )
         }
 
         AnimatedVisibility(
@@ -377,9 +184,7 @@ fun PlayerScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val info = "${index + 1} / $n  ·  ${items[index].name}" +
-                    (if (settings.efek != Efek.TANPA && modeLabel.isNotEmpty()) "  ·  $modeLabel" else "")
-                (incoming ?: shown)?.let { if (it.durationMs > 0) ProgressLine(it) }
+                val info = "${index + 1} / $n  ·  ${items[index].name}"
                 Text(info, color = Color.White, fontSize = 13.sp, maxLines = 2)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -400,38 +205,6 @@ fun PlayerScreen(
         }
     }
 }
-
-/** Bar tipis untuk video, GIF, dan WebP animasi; terisi dari kanan ke kiri. */
-@Composable
-private fun ProgressLine(frame: Frame) {
-    val duration = frame.durationMs
-    val position = frame.positionMs.coerceIn(0L, duration)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(3.dp)
-                .background(Color(0x40FFFFFF)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxWidth(position.toFloat() / duration)
-                    .fillMaxHeight()
-                    .background(Color(0xFF3FC79C)),
-            )
-        }
-        Text("${clock(position)} / ${clock(duration)}", color = Color.White, fontSize = 11.sp)
-    }
-}
-
-/** 2400 -> "2,4 dtk", 75000 -> "1:15" */
-private fun clock(ms: Long): String =
-    if (ms < 60_000) "${ms / 1000},${ms % 1000 / 100} dtk"
-    else "${ms / 60_000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"
 
 @Composable
 private fun BarButton(label: String, modifier: Modifier, onClick: () -> Unit) {

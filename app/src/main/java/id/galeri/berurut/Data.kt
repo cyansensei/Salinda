@@ -4,17 +4,10 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 
-/** Satu gambar atau video di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
-data class Item(val name: String, val uri: Uri, val num: Long?, val video: Boolean = false)
+/** Satu gambar di folder. [num] adalah nomor urut yang dibaca dari nama file (null = tanpa angka). */
+data class Item(val name: String, val uri: Uri, val num: Long?)
 
-enum class Efek { TANPA, PUDAR, MENYATU, AI }
-
-/** [istirahat] = lama jeda setelah tiap frame, sebagai kelipatan waktu hitungnya. */
-enum class Intensitas(val label: String, val istirahat: Int) {
-    MAKS("Maksimal (paling cepat, HP berat dipakai)", 0),
-    SEDANG("Sedang (sekitar 2x lebih lama)", 1),
-    RENDAH("Rendah (sekitar 4x lebih lama, paling ringan)", 3),
-}
+enum class Efek { TANPA, PUDAR }
 
 data class Settings(
     val jedaMs: Long = 3000,
@@ -22,9 +15,6 @@ data class Settings(
     val efek: Efek = Efek.PUDAR,
     /** true = gambar memenuhi layar (dipotong), false = gambar utuh dengan pinggir hitam */
     val penuh: Boolean = false,
-    val suara: Boolean = true,
-    /** batas sisi terpanjang frame transisi AI */
-    val kualitas: Int = 1280,
 )
 
 class Prefs(ctx: Context) {
@@ -37,14 +27,6 @@ class Prefs(ctx: Context) {
         sp.edit().putString("library", json).apply()
     }
 
-    /** Intensitas proses AI, berlaku untuk semua folder. */
-    fun intensitas(): Intensitas =
-        runCatching { Intensitas.valueOf(sp.getString("intensitas", null) ?: "MAKS") }.getOrDefault(Intensitas.MAKS)
-
-    fun saveIntensitas(i: Intensitas) {
-        sp.edit().putString("intensitas", i.name).apply()
-    }
-
     fun oldFolder(): String? = sp.getString("folder", null)
 
     /** Pengaturan per folder; yang belum punya memakai pengaturan terakhir. */
@@ -55,8 +37,6 @@ class Prefs(ctx: Context) {
             transisiMs = sp.getLong(key("transisi"), 1000),
             efek = runCatching { Efek.valueOf(sp.getString(key("efek"), "PUDAR") ?: "PUDAR") }.getOrDefault(Efek.PUDAR),
             penuh = sp.getBoolean(key("penuh"), false),
-            suara = sp.getBoolean(key("suara"), true),
-            kualitas = sp.getInt(key("kualitas"), 1280),
         )
     }
 
@@ -67,8 +47,6 @@ class Prefs(ctx: Context) {
                 .putLong("transisi$suffix", s.transisiMs)
                 .putString("efek$suffix", s.efek.name)
                 .putBoolean("penuh$suffix", s.penuh)
-                .putBoolean("suara$suffix", s.suara)
-                .putInt("kualitas$suffix", s.kualitas)
         }
         edit.apply()
     }
@@ -106,10 +84,8 @@ private val itemOrder = Comparator<Item> { a, b ->
     if (an != bn) an.compareTo(bn) else naturalCompare(a.name, b.name)
 }
 
-private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
-private val videoExt = setOf("mp4", "m4v", "webm", "mkv", "3gp", "mov")
-
-/** Baca semua gambar dan video di folder (termasuk subfolder sampai 3 tingkat), lalu urutkan. */
+private val imageExt = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif")
+/** Baca semua gambar diam di folder (termasuk subfolder sampai 3 tingkat), lalu urutkan. */
 fun listImages(ctx: Context, tree: Uri): List<Item> {
     val root = DocumentFile.fromTreeUri(ctx, tree) ?: return emptyList()
     val out = ArrayList<Item>()
@@ -121,9 +97,8 @@ fun listImages(ctx: Context, tree: Uri): List<Item> {
                 val n = f.name ?: continue
                 val ext = n.substringAfterLast('.', "").lowercase()
                 val type = f.type.orEmpty()
-                val video = type.startsWith("video/") || ext in videoExt
-                if (video || type.startsWith("image/") || ext in imageExt) {
-                    out.add(Item(n, f.uri, numberOf(n), video))
+                if (ext != "gif" && type != "image/gif" && (type.startsWith("image/") || ext in imageExt)) {
+                    out.add(Item(n, f.uri, numberOf(n)))
                 }
             }
         }

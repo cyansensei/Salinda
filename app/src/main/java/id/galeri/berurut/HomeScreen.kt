@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -37,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 fun folderName(ctx: Context, uri: String): String =
@@ -93,7 +89,7 @@ object Thumbs {
     suspend fun save(ctx: Context, folder: String, first: Item) {
         val image = withContext(Dispatchers.IO) {
             runCatching {
-                val bitmap = if (first.video) videoThumb(ctx, first.uri) else ImageLoader.decode(ctx, first.uri, 480)
+                val bitmap = ImageLoader.decode(ctx, first.uri, 480)
                 bitmap?.also { b ->
                     file(ctx, folder).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
                 }?.asImageBitmap()
@@ -105,19 +101,6 @@ object Thumbs {
     fun delete(ctx: Context, folder: String) {
         cache.remove(folder)
         file(ctx, folder).delete()
-    }
-}
-
-private fun videoThumb(ctx: Context, uri: Uri): Bitmap? {
-    val r = MediaMetadataRetriever()
-    return try {
-        r.setDataSource(ctx, uri)
-        r.getFrameAtTime(0)?.let {
-            val s = minOf(1f, 480f / maxOf(it.width, it.height))
-            Bitmap.createScaledBitmap(it, maxOf(1, (it.width * s).toInt()), maxOf(1, (it.height * s).toInt()), true)
-        }
-    } finally {
-        runCatching { r.release() }
     }
 }
 
@@ -149,12 +132,6 @@ private fun Tile(thumbOf: String?, label: String?, onClick: () -> Unit, onLongCl
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (thumbOf != null && label == null && AiJob.current == thumbOf && AiJob.total > 0) {
-            LinearProgressIndicator(
-                progress = { AiJob.done.toFloat() / AiJob.total },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            )
-        }
     }
 }
 
@@ -162,7 +139,6 @@ private fun Tile(thumbOf: String?, label: String?, onClick: () -> Unit, onLongCl
 @Composable
 fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf<Folder?>(null) }
     var removingCategory by remember { mutableStateOf<String?>(null) }
     var newName by remember { mutableStateOf<String?>(null) }
@@ -198,13 +174,6 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
             if (category == null) {
                 OutlinedButton(onClick = { newName = "" }, modifier = Modifier.weight(1f)) { Text("Tambah kategori") }
             }
-        }
-        if (AiJob.message.isNotEmpty()) Text(AiJob.message)
-        if (AiJob.running) {
-            OutlinedButton(
-                onClick = { ctx.startService(Intent(ctx, AiService::class.java).setAction(AiService.STOP)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Jeda semua proses") }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
@@ -277,7 +246,6 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
             confirmButton = {
                 TextButton(onClick = {
                     menu = null
-                    AiJob.cancel(ctx, f.uri)
                     Library.remove(ctx, f.uri)
                     Thumbs.delete(ctx, f.uri)
                     runCatching {
@@ -285,13 +253,6 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
                             Uri.parse(f.uri),
                             Intent.FLAG_GRANT_READ_URI_PERMISSION,
                         )
-                    }
-                    val empty = Library.folders.isEmpty()
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            // kalau daftar kosong, sisa hasil versi lama ikut dibersihkan
-                            (if (empty) AiCache.root(ctx) else AiCache.folderDir(ctx, f.uri)).deleteRecursively()
-                        }
                     }
                 }) { Text("Hapus dari daftar") }
             },

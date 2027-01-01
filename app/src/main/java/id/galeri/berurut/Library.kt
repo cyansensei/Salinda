@@ -5,13 +5,11 @@ import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Satu folder di daftar. [done] dari [total] transisi AI sudah diproses. */
+/** Satu folder di daftar. */
 data class Folder(
     val uri: String,
     val name: String,
     val count: Int = 0,
-    val done: Int = 0,
-    val total: Int = 0,
     /** nama kategori; kosong = di halaman utama */
     val category: String = "",
 )
@@ -42,7 +40,7 @@ object Library {
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
                 folders.add(
-                    Folder(o.getString("uri"), o.getString("name"), o.optInt("count"), o.optInt("done"), o.optInt("total"), o.optString("category")),
+                    Folder(o.getString("uri"), o.getString("name"), o.optInt("count"), o.optString("category")),
                 )
             }
         }
@@ -100,7 +98,7 @@ object Library {
         for (f in folders) {
             a.put(
                 JSONObject().put("uri", f.uri).put("name", f.name)
-                    .put("count", f.count).put("done", f.done).put("total", f.total).put("category", f.category),
+                    .put("count", f.count).put("category", f.category),
             )
         }
         Prefs(ctx).saveLibrary(a.toString())

@@ -21,12 +21,6 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Unduh ncnn (untuk transisi AI)
-        run: |
-          curl -fsSL -o ncnn.zip https://github.com/Tencent/ncnn/releases/download/20250428/ncnn-20250428-android-vulkan.zip
-          unzip -q ncnn.zip
-          mv ncnn-20250428-android-vulkan app/src/main/cpp/ncnn
-
       - name: Siapkan kunci tanda tangan
         env:
           KEYSTORE_B64: ${{ secrets.SALINDA_KEYSTORE_B64 }}

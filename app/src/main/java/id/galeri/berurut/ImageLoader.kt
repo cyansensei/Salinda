@@ -5,13 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
-import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -74,32 +73,14 @@ object ImageLoader {
 /** Menyiapkan gambar berikutnya di latar belakang agar pergantian tidak tersendat. */
 class Preloader(private val ctx: Context, private val maxSide: Int) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = HashMap<Uri, Deferred<Media?>>()
+    private val jobs = HashMap<Uri, Deferred<ImageBitmap?>>()
 
     @Synchronized
-    fun get(item: Item): Deferred<Media?> =
+    fun get(item: Item): Deferred<ImageBitmap?> =
         jobs.getOrPut(item.uri) { scope.async { load(item) } }
 
-    private fun load(item: Item): Media? {
-        if (item.video) return Media.Video(item.uri)
-        if (Build.VERSION.SDK_INT >= 28) {
-            val duration = runCatching {
-                ctx.contentResolver.openInputStream(item.uri)?.use { animationDurationMs(it) }
-            }.getOrNull() ?: 0L
-            if (duration > 0) {
-                decodeAnimated(ctx, item.uri, maxSide)?.let { return Media.Animated(it, duration) }
-            }
-        }
-        return ImageLoader.decode(ctx, item.uri, maxSide)?.let { Media.Still(it.asImageBitmap()) }
-    }
-
-    /** Lupakan animasi yang sudah diputar, supaya nanti mulai lagi dari awal. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Synchronized
-    fun dropAnimated(uri: Uri) {
-        val job = jobs[uri] ?: return
-        if (job.isCompleted && !job.isCancelled && job.getCompleted() is Media.Animated) jobs.remove(uri)
-    }
+    private fun load(item: Item): ImageBitmap? =
+        ImageLoader.decode(ctx, item.uri, maxSide)?.asImageBitmap()
 
     /** Buang gambar yang tidak lagi dekat dengan posisi sekarang. */
     @Synchronized

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +57,16 @@ fun GaleriApp() {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx.applicationContext) }
     remember { Library.load(ctx.applicationContext) }
+    // bersihkan sisa hasil dan model transisi AI dari versi sebelumnya
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            listOf(
+                File(ctx.noBackupFilesDir, "ai2"),
+                File(ctx.filesDir, "rife-v4.6"),
+                File(ctx.cacheDir, "ai"),
+            ).forEach { it.deleteRecursively() }
+        }
+    }
     var selected by remember { mutableStateOf<String?>(null) }
 
     var category by remember { mutableStateOf<String?>(null) }
@@ -91,7 +102,6 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
 
     if (inPlayer && items.isNotEmpty()) {
         PlayerScreen(
-            folder = folder,
             items = items,
             settings = settings,
             onExit = { inPlayer = false },
@@ -99,11 +109,10 @@ private fun FolderScreen(folder: String, prefs: Prefs, onBack: () -> Unit) {
     } else {
         BackHandler { onBack() }
         SettingsScreen(
-            folder = folder,
             folderName = Library.name(folder),
             items = items,
             loading = loading,
-            error = if (!loading && items.isEmpty()) "Tidak ada gambar atau video di folder ini." else null,
+            error = if (!loading && items.isEmpty()) "Tidak ada gambar di folder ini." else null,
             settings = settings,
             onBack = onBack,
             onChange = {

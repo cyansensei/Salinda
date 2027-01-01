@@ -7,23 +7,13 @@ plugins {
 android {
     namespace = "id.galeri.berurut"
     compileSdk = 34
-    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "id.galeri.berurut"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.6-ai"
-
-        ndk { abiFilters += "arm64-v8a" }
-        externalNativeBuild {
-            cmake { arguments += "-DANDROID_STL=c++_static" }
-        }
-    }
-
-    externalNativeBuild {
-        cmake { path = file("src/main/cpp/CMakeLists.txt") }
+        versionCode = 8
+        versionName = "1.7"
     }
 
     // Kunci tanda tangan tetap dari GitHub Secrets, supaya update bisa dipasang tanpa uninstall
