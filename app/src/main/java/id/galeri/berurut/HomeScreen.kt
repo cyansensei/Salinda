@@ -312,10 +312,6 @@ fun HomeScreen(
         selected = if (uri in selected) selected - uri else selected + uri
     }
 
-    fun moveSelected(group: String) {
-        for (uri in selected) putInto(uri, group)
-        selected = emptySet()
-    }
 
     fun face(key: String): Rect? = rects[key]?.let {
         Rect(it.left, it.top + it.height * 0.08f, it.left + it.width * 0.83f, it.bottom - it.height * 0.08f)
@@ -347,6 +343,11 @@ fun HomeScreen(
         if (from != null && to != null) effects.fly(imageOf(uri), from, to)
         Library.move(ctx, uri, group)
         bumps[group] = (bumps[group] ?: 0) + 1
+    }
+
+    fun moveSelected(group: String) {
+        for (uri in selected) putInto(uri, group)
+        selected = emptySet()
     }
 
     fun itemAt(p: Offset): String? = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
