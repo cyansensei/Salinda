@@ -1,5 +1,12 @@
 package id.galeri.berurut
 
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.nativeCanvas
@@ -187,7 +194,7 @@ private fun BoxScope.stackLayer(tilt: Float): Modifier = Modifier
 
 /** Folder tanpa kelompok: tampil seperti tumpukan, tetapi kartu belakangnya kosong. */
 @Composable
-private fun FolderTile(folder: String, selected: Boolean, progress: Float, onClick: () -> Unit) {
+private fun FolderTile(folder: String, selecting: Boolean, selected: Boolean, progress: Float, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Box(
         Modifier
@@ -201,12 +208,19 @@ private fun FolderTile(folder: String, selected: Boolean, progress: Float, onCli
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x80000000)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(accent))
             }
-            if (selected) {
-                Box(Modifier.fillMaxSize().border(3.dp, accent, TileShape))
+            if (selecting) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(accent),
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) accent else Color(0x66000000))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                ) {
+                    if (selected) Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -269,7 +283,6 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var removingGroup by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     val gridState = rememberLazyGridState()
@@ -278,6 +291,11 @@ fun HomeScreen(
     var hoverKey by remember { mutableStateOf<String?>(null) }
     // posisi tengah tiap ubin di layar, untuk titik asal animasi buka
     val centers = remember { HashMap<String, TransformOrigin>() }
+    // bidang tiap ubin, untuk menu tahan dan efek
+    val rects = remember { HashMap<String, Rect>() }
+    val effects = remember { Effects() }
+    var held by remember { mutableStateOf<String?>(null) }
+    val bumps = remember { mutableStateMapOf<String, Int>() }
     val root = LocalView.current
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -295,8 +313,40 @@ fun HomeScreen(
     }
 
     fun moveSelected(group: String) {
-        for (uri in selected) Library.move(ctx, uri, group)
+        for (uri in selected) putInto(uri, group)
         selected = emptySet()
+    }
+
+    fun face(key: String): Rect? = rects[key]?.let {
+        Rect(it.left, it.top + it.height * 0.08f, it.left + it.width * 0.83f, it.bottom - it.height * 0.08f)
+    }
+
+    fun imageOf(uri: String?) = if (uri == null || Display.hidden) null else Thumbs.get(uri)
+
+    fun removeFolder(uri: String) {
+        face(uri)?.let { effects.burst(it, imageOf(uri)) }
+        Library.remove(ctx, uri)
+        Thumbs.delete(ctx, uri)
+        rects.remove(uri)
+        runCatching {
+            ctx.contentResolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun removeGroup(group: String) {
+        val first = Library.folders.firstOrNull { it.category == group }?.uri
+        face("k:$group")?.let { effects.burst(it, imageOf(first)) }
+        Library.removeCategory(ctx, group)
+        rects.remove("k:$group")
+    }
+
+    /** Masukkan ke kelompok dengan animasi terbang, lalu tumpukannya memantul. */
+    fun putInto(uri: String, group: String) {
+        val from = face(uri)
+        val to = face("k:$group")
+        if (from != null && to != null) effects.fly(imageOf(uri), from, to)
+        Library.move(ctx, uri, group)
+        bumps[group] = (bumps[group] ?: 0) + 1
     }
 
     fun itemAt(p: Offset): String? = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
@@ -307,8 +357,8 @@ fun HomeScreen(
 
     /** Tekan lama tanpa digeser. */
     fun hold(key: String) {
-        if (!key.startsWith("k:")) toggle(key)
-        else if (selected.isEmpty()) removingGroup = key.removePrefix("k:")
+        if (selected.isEmpty()) held = key
+        else if (!key.startsWith("k:")) toggle(key)
     }
 
     /** Seret dilepas di atas ubin lain. */
@@ -318,7 +368,7 @@ fun HomeScreen(
         when {
             group && onGroup -> Library.reorderGroup(ctx, key.removePrefix("k:"), target.removePrefix("k:"))
             !group && onGroup -> {
-                Library.move(ctx, key, target.removePrefix("k:"))
+                putInto(key, target.removePrefix("k:"))
                 selected = selected - key
             }
             !group && !onGroup -> Library.reorder(ctx, key, target)
@@ -337,7 +387,9 @@ fun HomeScreen(
             }
         }
         .onGloballyPositioned {
-            val c = it.boundsInRoot().center
+            val bounds = it.boundsInRoot()
+            if (dragKey != key) rects[key] = bounds
+            val c = bounds.center
             if (root.width > 0 && root.height > 0) {
                 centers[key] = TransformOrigin(c.x / root.width, c.y / root.height)
             }
@@ -347,8 +399,10 @@ fun HomeScreen(
 
     var options by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = selecting || menu || options) {
-        if (menu || options) {
+    BackHandler(enabled = selecting || menu || options || held != null) {
+        if (held != null) {
+            held = null
+        } else if (menu || options) {
             menu = false
             options = false
         } else {
@@ -366,21 +420,9 @@ fun HomeScreen(
             .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (selecting) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selected = emptySet() }) { Text("Batal") }
-                Text("${selected.size} dipilih", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { removing = true }) { Text("Hapus") }
-            }
-            Text(
-                if (Library.categories.isEmpty()) "Belum ada kelompok. Batalkan, lalu buat lewat tombol +."
-                else "Ketuk sebuah kelompok untuk memasukkan.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         LazyVerticalGrid(
             state = gridState,
-            contentPadding = PaddingValues(top = if (selecting) 0.dp else 72.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = 72.dp, bottom = 110.dp),
             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 // tekan lama lalu seret; dibaca lebih dulu dari ubin dan gulir
                 awaitEachGesture {
@@ -442,7 +484,23 @@ fun HomeScreen(
         ) {
                 items(Library.categories, key = { "k:$it" }) { group ->
                     val key = "k:$group"
-                    Box(Modifier.dragged(key)) {
+                    val bump = remember { Animatable(1f) }
+                    val hits = bumps[group] ?: 0
+                    LaunchedEffect(hits) {
+                        if (hits > 0) {
+                            delay(330)
+                            bump.animateTo(1.13f, tween(110))
+                            bump.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 350f))
+                            bumps.remove(group)
+                        }
+                    }
+                    Box(
+                        Modifier.animateItem().dragged(key).graphicsLayer {
+                            val lift = if (held == key) 1.06f else 1f
+                            scaleX = bump.value * lift
+                            scaleY = bump.value * lift
+                        },
+                    ) {
                         GroupTile(
                             folders = Library.folders.filter { it.category == group },
                             target = selecting || (hoverKey == key && dragKey?.startsWith("k:") == false),
@@ -458,9 +516,20 @@ fun HomeScreen(
                     }
                 }
             itemsIndexed(shown, key = { _, f -> f.uri }) { i, f ->
-                Box(Modifier.dragged(f.uri)) {
+                val scale by animateFloatAsState(
+                    if (held == f.uri) 1.06f else if (f.uri in selected) 0.92f else 1f,
+                    spring(dampingRatio = 0.55f, stiffness = 420f),
+                    label = "angkat",
+                )
+                Box(
+                    Modifier.animateItem().dragged(f.uri).graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                ) {
                     FolderTile(
                         folder = f.uri,
+                        selecting = selecting,
                         selected = f.uri in selected,
                         progress = if (f.last > 0 && f.count > 1) ((f.last + 1f) / f.count).coerceAtMost(1f) else 0f,
                         onClick = {
@@ -499,6 +568,71 @@ fun HomeScreen(
         )
     }
 
+    if (selecting) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(16.dp)
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(Color(0xFF262626))
+                .border(1.dp, Color(0xFF3A3A3A), CircleShape)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF333333)).clickable { selected = emptySet() },
+                contentAlignment = Alignment.Center,
+            ) { Text("✕", fontSize = 16.sp) }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text("${selected.size} dipilih", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(
+                    if (Library.categories.isEmpty()) "Buat kelompok lewat tombol +" else "Ketuk kelompok untuk memasukkan",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                )
+            }
+            Box(
+                Modifier
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF0F0F0))
+                    .clickable { removing = true }
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Hapus", color = Color(0xFF111111), fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        }
+    }
+
+    held?.let { key ->
+        val anchor = face(key)
+        if (anchor != null) {
+            val actions = if (key.startsWith("k:")) {
+                listOf(
+                    MenuAction("Hapus kelompok", danger = true) {
+                        held = null
+                        removeGroup(key.removePrefix("k:"))
+                    },
+                )
+            } else {
+                listOf(
+                    MenuAction("Pilih") {
+                        held = null
+                        toggle(key)
+                    },
+                    MenuAction("Hapus", danger = true) {
+                        held = null
+                        removeFolder(key)
+                    },
+                )
+            }
+            HoldMenu(anchor, actions) { held = null }
+        }
+    }
+
+    effects.Layer()
+
     if (category != null) {
         GroupOverlay(
             folders = Library.folders.filter { it.category == category },
@@ -516,21 +650,6 @@ fun HomeScreen(
     }
     }
 
-    removingGroup?.let { group ->
-        AlertDialog(
-            onDismissRequest = { removingGroup = null },
-            title = { Text("Hapus kelompok?") },
-            text = { Text("Folder di dalamnya tidak terhapus, hanya kembali ke halaman utama.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    Library.removeCategory(ctx, group)
-                    removingGroup = null
-                }) { Text("Hapus") }
-            },
-            dismissButton = { TextButton(onClick = { removingGroup = null }) { Text("Batal") } },
-        )
-    }
-
     if (removing) {
         AlertDialog(
             onDismissRequest = { removing = false },
@@ -538,16 +657,7 @@ fun HomeScreen(
             text = { Text("File asli tidak ikut terhapus.") },
             confirmButton = {
                 TextButton(onClick = {
-                    for (uri in selected) {
-                        Library.remove(ctx, uri)
-                        Thumbs.delete(ctx, uri)
-                        runCatching {
-                            ctx.contentResolver.releasePersistableUriPermission(
-                                Uri.parse(uri),
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                            )
-                        }
-                    }
+                    for (uri in selected) removeFolder(uri)
                     selected = emptySet()
                     removing = false
                 }) { Text("Hapus") }
