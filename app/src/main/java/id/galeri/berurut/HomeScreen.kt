@@ -268,6 +268,18 @@ private fun GroupTile(folders: List<Folder>, spread: Float, onClick: () -> Unit)
                 Cover(folders[0].uri, layer(0f).softShadow(16.dp, 5.dp, -2.dp, 0.85f))
             }
         }
+        folders.firstOrNull { it.last > 0 && it.count > 1 }?.let { f ->
+            Box(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 14.dp).fillMaxWidth(0.62f)) {
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color(0x80000000)))
+                Box(
+                    Modifier
+                        .fillMaxWidth(((f.last + 1f) / f.count).coerceAtMost(1f))
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEDEDED)),
+                )
+            }
+        }
     }
 }
 

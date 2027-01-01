@@ -1,7 +1,17 @@
 package id.galeri.berurut
 
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import android.app.Activity
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,7 +21,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.positionChanged
 import kotlin.math.abs
 import android.content.Context
@@ -173,7 +182,6 @@ fun PlayerScreen(
         if (n > 1) go(1)
     }
 
-    val accent by animateColorAsState((incoming ?: shown)?.pic?.accent ?: Color.White, tween(500), label = "warna")
 
     Box(
         modifier = Modifier
@@ -278,48 +286,87 @@ fun PlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            // gradasi tipis yang memudar ke atas, tanpa kotak bertepi tegas
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(lerp(Color.Black, accent, 0.22f).copy(alpha = 0.85f))
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xD9000000)))
                     .navigationBarsPadding()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(start = 16.dp, end = 8.dp, top = 36.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val info = "${index + 1} / $n  ·  ${items[index].name}"
-                Text(info, color = Color.White, fontSize = 13.sp, maxLines = 2)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BarButton("Sebelumnya", accent, Modifier.weight(1f)) {
-                        go(-1)
-                    }
-                    BarButton(if (playing) "Jeda" else "Putar", accent, Modifier.weight(1f)) {
+                    ControlButton(PlayerIcon.PREVIOUS, Modifier.weight(1f).height(48.dp)) { go(-1) }
+                    ControlButton(if (playing) PlayerIcon.PAUSE else PlayerIcon.PLAY, Modifier.size(56.dp), primary = true) {
                         playing = !playing
                     }
-                    BarButton("Berikutnya", accent, Modifier.weight(1f)) {
-                        go(1)
-                    }
-                    BarButton("Pengaturan", accent, Modifier.weight(1f)) { onExit() }
+                    ControlButton(PlayerIcon.NEXT, Modifier.weight(1f).height(48.dp)) { go(1) }
+                    ControlButton(PlayerIcon.SETTINGS, Modifier.size(40.dp), bare = true) { onExit() }
                 }
+                Text("${index + 1} / $n", color = Color(0xFFCFCFCF), fontSize = 12.sp)
             }
         }
     }
 }
 
+private enum class PlayerIcon { PREVIOUS, PLAY, PAUSE, NEXT, SETTINGS }
+
 @Composable
-private fun BarButton(label: String, accent: Color, modifier: Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = accent.copy(alpha = 0.25f),
-            contentColor = Color.White,
-        ),
+private fun ControlButton(
+    icon: PlayerIcon,
+    modifier: Modifier,
+    primary: Boolean = false,
+    bare: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val back = when {
+        primary -> Color(0xFFF0F0F0)
+        bare -> Color.Transparent
+        else -> Color(0xB32E2E2E)
+    }
+    val ink = if (primary) Color(0xFF111111) else Color(0xFFF0F0F0)
+    Box(
+        modifier.clip(CircleShape).background(back).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        Canvas(Modifier.size(20.dp)) {
+            val w = size.width
+            fun triangle(left: Float, right: Float) = Path().apply {
+                moveTo(left, w * 0.18f)
+                lineTo(right, w * 0.5f)
+                lineTo(left, w * 0.82f)
+                close()
+            }
+            fun bar(x: Float, width: Float) =
+                drawRoundRect(ink, Offset(x, w * 0.18f), Size(width, w * 0.64f), CornerRadius(width / 2))
+            when (icon) {
+                PlayerIcon.PLAY -> drawPath(triangle(w * 0.24f, w * 0.86f), ink)
+                PlayerIcon.PAUSE -> {
+                    bar(w * 0.24f, w * 0.17f)
+                    bar(w * 0.59f, w * 0.17f)
+                }
+                PlayerIcon.NEXT -> {
+                    drawPath(triangle(w * 0.18f, w * 0.68f), ink)
+                    bar(w * 0.72f, w * 0.12f)
+                }
+                PlayerIcon.PREVIOUS -> {
+                    drawPath(triangle(w * 0.82f, w * 0.32f), ink)
+                    bar(w * 0.16f, w * 0.12f)
+                }
+                // dua penggeser
+                PlayerIcon.SETTINGS -> {
+                    val thick = w * 0.09f
+                    for ((y, knob) in listOf(0.32f to 0.68f, 0.68f to 0.32f)) {
+                        drawLine(ink, Offset(w * 0.08f, w * y), Offset(w * 0.92f, w * y), thick, StrokeCap.Round)
+                        drawCircle(ink, w * 0.13f, Offset(w * knob, w * y))
+                    }
+                }
+            }
+        }
     }
 }
 
