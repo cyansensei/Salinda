@@ -10,7 +10,7 @@ data class Folder(
     val uri: String,
     val name: String,
     val count: Int = 0,
-    /** nama kategori; kosong = di halaman utama */
+    /** penanda kelompok; kosong = di halaman utama */
     val category: String = "",
 )
 
@@ -76,9 +76,9 @@ object Library {
         categoryPrefs(ctx).edit().putString("kategori", JSONArray(categories.toList()).toString()).apply()
     }
 
-    fun addCategory(ctx: Context, name: String) {
-        if (name.isEmpty() || name in categories) return
-        categories.add(name)
+    /** Tambah kelompok kosong tanpa nama; isinya cuma penanda unik. */
+    fun addCategory(ctx: Context) {
+        categories.add(java.util.UUID.randomUUID().toString())
         saveCategories(ctx)
     }
 

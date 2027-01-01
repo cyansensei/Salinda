@@ -1,6 +1,12 @@
 package id.galeri.berurut
 
 import android.content.Context
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -10,10 +16,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -104,44 +108,104 @@ object Thumbs {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private val TileShape = RoundedCornerShape(12.dp)
+private val TileColor = Color(0xFF1F2823)
+
+/** Satu lapisan kartu: gambar kecil folder, bisa diredupkan untuk lapisan belakang. */
 @Composable
-private fun Tile(thumbOf: String?, label: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun Cover(folder: String?, modifier: Modifier, shade: Float = 0f) {
     val ctx = LocalContext.current.applicationContext
-    LaunchedEffect(thumbOf) { thumbOf?.let { Thumbs.load(ctx, it) } }
-    Box(
-        modifier = Modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF1F2823))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    ) {
-        thumbOf?.let { Thumbs.get(it) }?.let {
+    LaunchedEffect(folder) { folder?.let { Thumbs.load(ctx, it) } }
+    Box(modifier.clip(TileShape).background(TileColor)) {
+        folder?.let { Thumbs.get(it) }?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        if (label != null) {
-            Text(
-                label,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Color(0xB0000000))
-                    .padding(6.dp),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (shade > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = shade)))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderTile(folder: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(TileShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Cover(folder, Modifier.fillMaxSize(), if (selected) 0.35f else 0f)
+        if (selected) {
+            Box(Modifier.fillMaxSize().border(3.dp, accent, TileShape))
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp).clip(CircleShape).background(accent),
+                contentAlignment = Alignment.Center,
+            ) { Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
 
-/** Halaman awal: grid thumbnail. Kategori tampil seperti folder; tekan lama untuk pilihan lain. */
+/**
+ * Kelompok tanpa nama. Kosong: bingkai dengan tanda tambah. Isi 1: tampil seperti folder biasa.
+ * Isi 2 atau lebih: kartu bertumpuk dengan jumlah isinya.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupTile(folders: List<Folder>, target: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(TileShape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        when (folders.size) {
+            0 -> Box(
+                Modifier.fillMaxSize().background(TileColor.copy(alpha = 0.5f)).border(1.5.dp, accent.copy(alpha = 0.45f), TileShape),
+                contentAlignment = Alignment.Center,
+            ) { Text("+", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Light) }
+            1 -> Cover(folders[0].uri, Modifier.fillMaxSize())
+            else -> {
+                // lapisan paling belakang hanya ada kalau isinya 3 atau lebih
+                if (folders.size > 2) {
+                    Cover(folders[2].uri, Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, bottom = 16.dp), 0.6f)
+                }
+                Cover(folders[1].uri, Modifier.fillMaxSize().padding(start = 7.dp, end = 7.dp, top = 6.dp, bottom = 8.dp), 0.4f)
+                val front = Modifier.fillMaxSize().padding(top = 12.dp)
+                Cover(folders[0].uri, front)
+                Box(front.border(1.dp, Color.White.copy(alpha = 0.18f), TileShape)) {
+                    Text(
+                        "${folders.size}",
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xB0000000))
+                            .padding(horizontal = 9.dp, vertical = 2.dp),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        // selagi memilih folder, tandai kelompok sebagai tujuan
+        if (target) Box(Modifier.fillMaxSize().border(2.dp, accent, TileShape))
+    }
+}
+
+/**
+ * Halaman awal: grid thumbnail. Tekan lama folder untuk mulai memilih,
+ * lalu ketuk sebuah kelompok untuk memasukkan folder yang dipilih.
+ */
 @Composable
 fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
-    var menu by remember { mutableStateOf<Folder?>(null) }
-    var removingCategory by remember { mutableStateOf<String?>(null) }
-    var newName by remember { mutableStateOf<String?>(null) }
+    val haptic = LocalHapticFeedback.current
+    var selected by remember(category) { mutableStateOf(emptySet<String>()) }
+    var removingGroup by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf(false) }
+    val selecting = selected.isNotEmpty()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -154,7 +218,20 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
         }
     }
 
-    if (category != null) BackHandler { onCategory(null) }
+    fun toggle(uri: String) {
+        selected = if (uri in selected) selected - uri else selected + uri
+    }
+
+    fun moveSelected(group: String) {
+        for (uri in selected) Library.move(ctx, uri, group)
+        selected = emptySet()
+    }
+
+    BackHandler(enabled = selecting || category != null) {
+        if (selecting) selected = emptySet() else onCategory(null)
+    }
+
+    val shown = Library.folders.filter { it.category == (category ?: "") }
 
     Column(
         modifier = Modifier
@@ -163,100 +240,108 @@ fun HomeScreen(category: String?, onCategory: (String?) -> Unit, onOpen: (String
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (category != null) {
+        if (selecting) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onCategory(null) }) { Text("Kembali") }
-                Text(category, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { selected = emptySet() }) { Text("Batal") }
+                Text("${selected.size} dipilih", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                if (category != null) TextButton(onClick = { moveSelected("") }) { Text("Keluarkan") }
+                TextButton(onClick = { removing = true }) { Text("Hapus") }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { picker.launch(null) }, modifier = Modifier.weight(1f)) { Text("Tambah folder") }
             if (category == null) {
-                OutlinedButton(onClick = { newName = "" }, modifier = Modifier.weight(1f)) { Text("Tambah kategori") }
+                Text(
+                    if (Library.categories.isEmpty()) "Belum ada kelompok. Batalkan, lalu tekan Tambah kategori."
+                    else "Ketuk sebuah kelompok untuk memasukkan.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            if (category != null) TextButton(onClick = { onCategory(null) }) { Text("‹ Kembali") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { picker.launch(null) }, modifier = Modifier.weight(1f)) { Text("Tambah folder") }
+                if (category == null) {
+                    OutlinedButton(onClick = { Library.addCategory(ctx) }, modifier = Modifier.weight(1f)) {
+                        Text("Tambah kategori")
+                    }
+                }
+            }
+            if (category != null && shown.isEmpty()) {
+                Text(
+                    "Kelompok ini masih kosong. Kembali, tekan lama folder, lalu ketuk kelompok ini.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (category == null) {
-                items(Library.categories, key = { "k:$it" }) { c ->
-                    Tile(
-                        thumbOf = Library.folders.firstOrNull { it.category == c }?.uri,
-                        label = c,
-                        onClick = { onCategory(c) },
-                        onLongClick = { removingCategory = c },
+                items(Library.categories, key = { "k:$it" }) { group ->
+                    GroupTile(
+                        folders = Library.folders.filter { it.category == group },
+                        target = selecting,
+                        onClick = { if (selecting) moveSelected(group) else onCategory(group) },
+                        onLongClick = {
+                            if (!selecting) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                removingGroup = group
+                            }
+                        },
                     )
                 }
             }
-            items(Library.folders.filter { it.category == (category ?: "") }, key = { it.uri }) { f ->
-                Tile(thumbOf = f.uri, label = null, onClick = { onOpen(f.uri) }, onLongClick = { menu = f })
+            items(shown, key = { it.uri }) { f ->
+                FolderTile(
+                    folder = f.uri,
+                    selected = f.uri in selected,
+                    onClick = { if (selecting) toggle(f.uri) else onOpen(f.uri) },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        toggle(f.uri)
+                    },
+                )
             }
         }
     }
 
-    newName?.let { name ->
+    removingGroup?.let { group ->
         AlertDialog(
-            onDismissRequest = { newName = null },
-            title = { Text("Kategori baru") },
-            text = { OutlinedTextField(value = name, onValueChange = { newName = it }, singleLine = true) },
+            onDismissRequest = { removingGroup = null },
+            title = { Text("Hapus kelompok?") },
+            text = { Text("Folder di dalamnya tidak terhapus, hanya kembali ke halaman utama.") },
             confirmButton = {
                 TextButton(onClick = {
-                    Library.addCategory(ctx, name.trim())
-                    newName = null
-                }) { Text("Simpan") }
-            },
-            dismissButton = { TextButton(onClick = { newName = null }) { Text("Batal") } },
-        )
-    }
-
-    removingCategory?.let { c ->
-        AlertDialog(
-            onDismissRequest = { removingCategory = null },
-            title = { Text("Hapus kategori $c?") },
-            text = { Text("Isinya tidak terhapus, hanya kembali ke halaman utama.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    Library.removeCategory(ctx, c)
-                    removingCategory = null
+                    Library.removeCategory(ctx, group)
+                    removingGroup = null
                 }) { Text("Hapus") }
             },
-            dismissButton = { TextButton(onClick = { removingCategory = null }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { removingGroup = null }) { Text("Batal") } },
         )
     }
 
-    menu?.let { f ->
+    if (removing) {
         AlertDialog(
-            onDismissRequest = { menu = null },
-            title = { Text("Pindahkan ke") },
-            text = {
-                Column {
-                    for (c in listOf("") + Library.categories) {
-                        if (c != f.category) {
-                            TextButton(onClick = {
-                                Library.move(ctx, f.uri, c)
-                                menu = null
-                            }) { Text(if (c.isEmpty()) "Halaman utama" else c) }
-                        }
-                    }
-                    if (Library.categories.isEmpty()) Text("Belum ada kategori.")
-                }
-            },
+            onDismissRequest = { removing = false },
+            title = { Text("Hapus ${selected.size} folder dari daftar?") },
+            text = { Text("File asli tidak ikut terhapus.") },
             confirmButton = {
                 TextButton(onClick = {
-                    menu = null
-                    Library.remove(ctx, f.uri)
-                    Thumbs.delete(ctx, f.uri)
-                    runCatching {
-                        ctx.contentResolver.releasePersistableUriPermission(
-                            Uri.parse(f.uri),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        )
+                    for (uri in selected) {
+                        Library.remove(ctx, uri)
+                        Thumbs.delete(ctx, uri)
+                        runCatching {
+                            ctx.contentResolver.releasePersistableUriPermission(
+                                Uri.parse(uri),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                        }
                     }
-                }) { Text("Hapus dari daftar") }
+                    selected = emptySet()
+                    removing = false
+                }) { Text("Hapus") }
             },
-            dismissButton = { TextButton(onClick = { menu = null }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text("Batal") } },
         )
     }
 }
